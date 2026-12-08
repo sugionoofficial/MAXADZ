@@ -1,20 +1,24 @@
 # MAXADZ
 
-Python CLI untuk menguji alur email send-code dan registrasi MaxAdz berdasarkan endpoint yang diberikan.
+CLI Python untuk pengujian alur autentikasi MaxAdz dan pencatatan akun QA lokal.
 
-## Cakupan tahap ini
-- Mengirim kode verifikasi ke satu alamat email.
-- Operator mengambil OTP dari inbox dan memasukkannya secara manual.
-- Operator memasukkan password dan invite code secara manual.
-- Registrasi hanya dilakukan setelah konfirmasi eksplisit.
-- Satu akun per proses; tidak ada daftar massal, rotasi email, atau otomatisasi pembuatan akun berulang.
-- Token yang dikembalikan server tidak dicetak dan tidak disimpan.
+## Fitur
+- Kirim kode email dan registrasi satu akun QA per proses.
+- OTP, password, dan invite code dimasukkan manual.
+- Setelah registrasi berhasil, operator dapat memilih klaim harian dengan konfirmasi `y/n`.
+- Setelah klaim berhasil/gagal/dilewati, aplikasi mencoba membaca balance dan menampilkan email.
+- Riwayat email, user ID, balance terakhir, dan status klaim disimpan di SQLite.
+- Access/refresh token hanya berada di memori selama proses; password, OTP, dan token tidak disimpan.
+- Menu riwayat untuk melihat data SQLite.
 
-## Endpoint yang digunakan
-- `POST /api/auth/email/send-code?lang=id` dengan JSON `{"email":"..."}`
-- `POST /api/auth/email/register?lang=id` dengan JSON `{"email":"...","password":"...","verificationCode":"...","inviteCode":"..."}`
+## Endpoint
+- `POST /api/auth/email/send-code?lang=id`
+- `POST /api/auth/email/register?lang=id`
+- `POST /api/marketing/activity/DAILY_LOGIN/claim?lang=id`
+- `GET /api/points/balance?lang=id`
+- `POST /api/auth/refresh?lang=id` (dipakai ulang jika access token mendapat HTTP 401)
 
-## Instalasi — PowerShell
+## Instalasi PowerShell
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -23,7 +27,7 @@ Copy-Item .env.example .env
 python main.py
 ```
 
-## Instalasi — Termux
+## Instalasi Termux
 ```bash
 pkg update
 pkg install python
@@ -34,8 +38,11 @@ cp .env.example .env
 python main.py
 ```
 
-## Keamanan
-- Jangan commit file `.env`.
-- Jangan membagikan password, OTP, cookie, access token, atau refresh token.
-- Jangan menonaktifkan kontrol keamanan, CAPTCHA, pembatasan laju, atau verifikasi layanan.
+Database `maxadz_accounts.db` dibuat otomatis di folder proyek.
+
+## Keamanan dan batas penggunaan
+- Database hanya menyimpan metadata; tidak menyimpan password, OTP, access token, atau refresh token.
+- Jangan commit file `.env` atau database lokal yang berisi data akun.
 - Jalankan hanya untuk akun dan pengujian yang diotorisasi.
+- Tidak ada loop pendaftaran massal atau otomasi pengumpulan bonus/referral lintas akun.
+- Jangan melewati CAPTCHA, verifikasi, rate limit, atau kontrol anti-abuse.
