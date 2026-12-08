@@ -734,6 +734,8 @@ def main() -> int:
             print_dashboard_stats(db)
             print()
             choice = input("MAXADZ » ").strip().lower()
+            # Terima format nomor sesuai tampilan menu, misalnya 04 maupun 4.
+            choice = choice.lstrip("0") or "0"
 
             if choice == "q":
                 print("\nMAXADZ ditutup.")
