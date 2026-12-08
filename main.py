@@ -328,12 +328,12 @@ def update_local_env(values: dict[str, str]) -> None:
     for key, value in values.items():
         if key not in updated:
             output.append(f"{key}={value}")
-    with open(path, "w", encoding="utf-8", newline="\\n") as handle:
-        handle.write("\\n".join(output).rstrip() + "\\n")
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(output).rstrip() + "\n")
 
 
 def configure_tempmail() -> None:
-    print("\\n=== KONFIGURASI TEMPMAIL-MCP ===")
+    print("\n=== KONFIGURASI TEMPMAIL-MCP ===")
     current_url = os.getenv("TEMPMAIL_API_URL", "http://127.0.0.1:8000")
     current_provider = os.getenv("TEMPMAIL_PROVIDER", "gmail")
     current_length = os.getenv("TEMPMAIL_TAG_LENGTH", "10")
@@ -368,7 +368,7 @@ def configure_tempmail() -> None:
 def tempmail_menu_flow(
     client: MaxAdzClient, db: AccountDatabase, token_store: TokenStore
 ) -> None:
-    print("\\n=== TEMPMAIL-MCP ===")
+    print("\n=== TEMPMAIL-MCP ===")
     print("[1] Konfigurasi koneksi, provider, dan Mail Tag")
     print("[2] Registrasi satu akun pengujian")
     print("[0] Kembali")
