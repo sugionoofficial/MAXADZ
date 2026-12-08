@@ -1,4 +1,5 @@
 import logging
+import os
 import re
 import sys
 import time
@@ -7,6 +8,7 @@ from maxadz.client import MaxAdzClient
 from maxadz.config import load_settings
 from maxadz.database import AccountDatabase
 from maxadz.token_store import TokenStore
+from maxadz.tempmail_client import TempMailClient
 
 
 
@@ -304,6 +306,122 @@ def login_flow(
 
 
 
+def tempmail_register_flow(
+    client: MaxAdzClient, db: AccountDatabase, token_store: TokenStore
+) -> None:
+    """Registrasi QA satu akun menggunakan satu mailbox TempMail-MCP."""
+    api_url = os.getenv("TEMPMAIL_API_URL", "http://127.0.0.1:8000").strip()
+    provider = os.getenv("TEMPMAIL_PROVIDER", "gmail").strip() or "gmail"
+    timeout = int(os.getenv("TEMPMAIL_OTP_TIMEOUT", "180"))
+
+    print("\\n=== AUTO REGISTER (PENGUJIAN SATU AKUN) ===")
+    print(f"TempMail API: {api_url}")
+    print(f"Provider: {provider}")
+    print("App Password Gmail tetap disimpan di konfigurasi server Tempmail-MCP, bukan di MAXADZ.")
+
+    with TempMailClient(api_url, provider=provider) as mail:
+        health = mail.health()
+        if not health.get("healthy"):
+            raise RuntimeError("Tempmail-MCP belum sehat. Periksa /api/health dan konfigurasi provider.")
+
+        mailbox = mail.create_alias()
+        email = safe_email(mailbox["email"])
+        mail_token = mailbox["token"]
+        mail_provider = mailbox["provider"]
+        print(f"Alias email dibuat: {email}")
+        print(f"Provider mailbox: {mail_provider}")
+
+        send_result = client.send_code(email)
+        if not print_result("Kirim OTP MAXADZ", send_result):
+            print("Registrasi dihentikan karena permintaan OTP tidak berhasil.")
+            return
+
+        print(f"Menunggu email verifikasi (maksimal {timeout} detik).")
+        started = time.monotonic()
+        seen_ids: set[str] = set()
+        otp = None
+        spinner_frames = ("|", "/", "-", "\\\\")
+        spinner_index = 0
+        try:
+            while time.monotonic() - started < timeout and not otp:
+                messages = mail.list_messages(email, mail_token, mail_provider)
+                for item in reversed(messages[-10:]):
+                    message_id = str(item.get("id") or "")
+                    if not message_id or message_id in seen_ids:
+                        continue
+                    seen_ids.add(message_id)
+                    message = mail.read_message(email, message_id, mail_token, mail_provider)
+                    otp = mail.extract_otp(message)
+                    if otp:
+                        break
+
+                if otp:
+                    sys.stdout.write("\\r\\033[2K")
+                    sys.stdout.flush()
+                    print(f"OTP terdeteksi: {otp}")
+                    break
+
+                elapsed = int(time.monotonic() - started)
+                frame = spinner_frames[spinner_index % len(spinner_frames)]
+                spinner_index += 1
+                sys.stdout.write(
+                    f"\\r\\033[2K{frame} Menunggu OTP | Runtime {elapsed:02d}s"
+                )
+                sys.stdout.flush()
+                time.sleep(5)
+        except KeyboardInterrupt:
+            sys.stdout.write("\\r\\033[2K")
+            sys.stdout.flush()
+            print("Pemantauan OTP dibatalkan.")
+            return
+
+        if not otp:
+            sys.stdout.write("\\r\\033[2K")
+            sys.stdout.flush()
+            print("OTP belum terdeteksi otomatis.")
+            otp = masked_input("Masukkan OTP secara manual: ").strip()
+
+        if not re.fullmatch(r"\\d{4,8}", otp):
+            raise ValueError("Format OTP tidak valid.")
+
+        password = masked_input("Password akun MAXADZ baru: ")
+        if len(password) < 8:
+            raise ValueError("Password minimal 8 karakter.")
+        invite_code = input("Invite code (manual): ").strip()
+        if not invite_code:
+            raise ValueError("Invite code wajib diisi.")
+
+        confirm = input(
+            f"Ketik REGISTER untuk mengirim registrasi satu akun: "
+        ).strip()
+        if confirm != "REGISTER":
+            print("Registrasi dibatalkan. Tidak ada request registrasi yang dikirim.")
+            return
+
+        result = client.register(email, password, otp, invite_code)
+        if not print_result("Registrasi MAXADZ", result):
+            return
+
+        data = result.get("data") or {}
+        access = data.get("accessToken")
+        refresh = data.get("refreshToken") or ""
+        user_id = str(data.get("userId") or "")
+        if not access:
+            print("Registrasi berhasil, tetapi access token tidak tersedia.")
+            db.upsert_account(email, user_id, None, "NOT_ATTEMPTED", None)
+            return
+
+        client.set_tokens(access, refresh)
+        if refresh and not token_store.save(email, refresh):
+            print("Peringatan: refresh token gagal disimpan ke credential manager.")
+        db.upsert_account(email, user_id, None, "PENDING", None)
+        print("Akun pengujian tersimpan. Lanjutkan pemeriksaan saldo.")
+        claim_and_refresh_balance(client, db, token_store, email, user_id)
+
+
+
+
+
 def read_multiline_prompt() -> str:
     print("Masukkan prompt. Akhiri dengan satu baris .END")
     lines = []
@@ -471,11 +589,12 @@ def main() -> int:
     print("[2] Register akun baru")
     print("[3] Lihat daftar akun")
     print("[4] Generate image")
+    print("[5] Auto Register (Testing - 1 akun)")
     print("[q] Keluar")
 
     try:
         choice = input("Pilih menu: ").strip().lower()
-        if choice not in ("1", "2", "3", "4"):
+        if choice not in ("1", "2", "3", "4", "5"):
             return 0
 
         with MaxAdzClient(settings) as client:
@@ -485,8 +604,10 @@ def main() -> int:
                 register_flow(client, db, token_store)
             elif choice == "3":
                 refresh_saved_account_balance(client, db, token_store)
-            else:
+            elif choice == "4":
                 generate_image_flow(client, db, token_store)
+            else:
+                tempmail_register_flow(client, db, token_store)
         return 0
 
     except KeyboardInterrupt:
