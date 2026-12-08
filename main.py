@@ -671,7 +671,7 @@ def main() -> int:
     print("[2] Register akun baru")
     print("[3] Lihat daftar akun")
     print("[4] Generate image")
-    print("[5] Auto Register (Testing - 1 akun)")
+    print("[5] TempMail-MCP (konfigurasi / registrasi QA)")
     print("[q] Keluar")
 
     try:
