@@ -306,6 +306,81 @@ def login_flow(
 
 
 
+def update_local_env(values: dict[str, str]) -> None:
+    """Perbarui hanya key integrasi TempMail di .env tanpa menimpa konfigurasi lain."""
+    path = ".env"
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except FileNotFoundError:
+        lines = []
+
+    updated = set()
+    output = []
+    for line in lines:
+        stripped = line.strip()
+        key = stripped.split("=", 1)[0] if "=" in stripped else ""
+        if key in values:
+            output.append(f"{key}={values[key]}")
+            updated.add(key)
+        else:
+            output.append(line)
+    for key, value in values.items():
+        if key not in updated:
+            output.append(f"{key}={value}")
+    with open(path, "w", encoding="utf-8", newline="\\n") as handle:
+        handle.write("\\n".join(output).rstrip() + "\\n")
+
+
+def configure_tempmail() -> None:
+    print("\\n=== KONFIGURASI TEMPMAIL-MCP ===")
+    current_url = os.getenv("TEMPMAIL_API_URL", "http://127.0.0.1:8000")
+    current_provider = os.getenv("TEMPMAIL_PROVIDER", "gmail")
+    current_length = os.getenv("TEMPMAIL_TAG_LENGTH", "10")
+    current_timeout = os.getenv("TEMPMAIL_OTP_TIMEOUT", "180")
+
+    url = input(f"URL API [{current_url}]: ").strip() or current_url
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("URL API harus diawali http:// atau https://.")
+    provider = input(f"Provider [{current_provider}]: ").strip() or current_provider
+    if not re.fullmatch(r"[a-zA-Z0-9._-]+", provider):
+        raise ValueError("Nama provider tidak valid.")
+    length_text = input(f"Panjang Mail Tag 4-20 [{current_length}]: ").strip() or current_length
+    tag_length = int(length_text)
+    if not 4 <= tag_length <= 20:
+        raise ValueError("Panjang Mail Tag harus 4 sampai 20 karakter.")
+    timeout_text = input(f"Batas tunggu OTP dalam detik [{current_timeout}]: ").strip() or current_timeout
+    timeout = int(timeout_text)
+    if not 30 <= timeout <= 600:
+        raise ValueError("Batas tunggu OTP harus 30 sampai 600 detik.")
+
+    update_local_env({
+        "TEMPMAIL_API_URL": url,
+        "TEMPMAIL_PROVIDER": provider,
+        "TEMPMAIL_TAG_LENGTH": str(tag_length),
+        "TEMPMAIL_OTP_TIMEOUT": str(timeout),
+    })
+    print("Konfigurasi MAXADZ disimpan ke .env.")
+    print("App Password Gmail tidak disimpan di MAXADZ.")
+    print("Atur GMAIL_EMAIL dan GMAIL_APP_PASSWORD pada file .env milik server Tempmail-MCP, lalu restart server.")
+
+
+def tempmail_menu_flow(
+    client: MaxAdzClient, db: AccountDatabase, token_store: TokenStore
+) -> None:
+    print("\\n=== TEMPMAIL-MCP ===")
+    print("[1] Konfigurasi koneksi, provider, dan Mail Tag")
+    print("[2] Registrasi satu akun pengujian")
+    print("[0] Kembali")
+    choice = input("Pilih menu: ").strip()
+    if choice == "1":
+        configure_tempmail()
+    elif choice == "2":
+        tempmail_register_flow(client, db, token_store)
+    elif choice != "0":
+        print("Pilihan tidak valid.")
+
+
 def tempmail_register_flow(
     client: MaxAdzClient, db: AccountDatabase, token_store: TokenStore
 ) -> None:
@@ -313,6 +388,7 @@ def tempmail_register_flow(
     api_url = os.getenv("TEMPMAIL_API_URL", "http://127.0.0.1:8000").strip()
     provider = os.getenv("TEMPMAIL_PROVIDER", "gmail").strip() or "gmail"
     timeout = int(os.getenv("TEMPMAIL_OTP_TIMEOUT", "180"))
+    tag_length = int(os.getenv("TEMPMAIL_TAG_LENGTH", "10"))
 
     print("\n=== AUTO REGISTER (PENGUJIAN SATU AKUN) ===")
     print(f"TempMail API: {api_url}")
@@ -330,7 +406,7 @@ def tempmail_register_flow(
         elif not health.get("healthy"):
             raise RuntimeError("Tempmail-MCP belum sehat. Periksa /api/health dan konfigurasi provider.")
 
-        mailbox = mail.create_alias()
+        mailbox = mail.create_alias(tag_length=tag_length)
         email = safe_email(mailbox["email"])
         mail_token = mailbox["token"]
         mail_provider = mailbox["provider"]
@@ -613,7 +689,7 @@ def main() -> int:
             elif choice == "4":
                 generate_image_flow(client, db, token_store)
             else:
-                tempmail_register_flow(client, db, token_store)
+                tempmail_menu_flow(client, db, token_store)
         return 0
 
     except KeyboardInterrupt:
