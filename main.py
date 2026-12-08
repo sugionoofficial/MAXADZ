@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import sys
+import threading
 import time
 
 from maxadz.client import MaxAdzClient
@@ -97,6 +98,19 @@ def sync_dashboard_balances(
                 skipped += 1
 
     return updated, skipped
+
+
+def _background_dashboard_sync(settings, database_path: str, state: dict) -> None:
+    """Jalankan sinkronisasi di thread terpisah dengan koneksi SQLite sendiri."""
+    db = AccountDatabase(database_path)
+    try:
+        updated, skipped = sync_dashboard_balances(settings, db, TokenStore())
+        state["result"] = (updated, skipped)
+    except Exception as exc:
+        logging.warning("Sinkronisasi dashboard gagal (%s).", type(exc).__name__)
+        state["result"] = (0, len(db.list_accounts()))
+    finally:
+        db.close()
 
 
 def print_dashboard_stats(db: AccountDatabase) -> None:
@@ -780,30 +794,46 @@ def main() -> int:
     db = AccountDatabase("maxadz_accounts.db")
     token_store = TokenStore()
 
+    sync_state = {"thread": None, "result": None}
+
     try:
         while True:
-            # Sinkronisasi credit dilakukan sebelum setiap tampilan menu utama.
-            try:
-                synced_count, skipped_count = sync_dashboard_balances(
-                    settings, db, token_store
-                )
-            except Exception as exc:
-                logging.warning(
-                    "Sinkronisasi dashboard gagal (%s).", type(exc).__name__
-                )
-                synced_count, skipped_count = 0, len(db.list_accounts())
+            sync_thread = sync_state["thread"]
+            if sync_thread is not None and not sync_thread.is_alive():
+                sync_thread.join()
+                sync_state["thread"] = None
 
             print("\033[2J\033[H", end="", flush=True)
             UI.header()
             account_count = len(db.list_accounts())
             UI.menu(account_count)
-            print(
-                UI.GRAY
-                + f"CREDIT SYNC : {synced_count} diperbarui | {skipped_count} dilewati"
-                + UI.RESET
-            )
+
+            if sync_thread is not None and sync_thread.is_alive():
+                sync_label = "CREDIT SYNC : SEDANG BERJALAN DI LATAR BELAKANG"
+            elif sync_state["result"] is not None:
+                synced_count, skipped_count = sync_state["result"]
+                sync_label = (
+                    f"CREDIT SYNC : {synced_count} diperbarui | "
+                    f"{skipped_count} dilewati"
+                )
+            else:
+                sync_label = "CREDIT SYNC : MENUNGGU PROSES LATAR BELAKANG"
+
+            print(UI.GRAY + sync_label + UI.RESET)
             print_dashboard_stats(db)
             print()
+
+            # Mulai sinkronisasi setelah dashboard tampil; jangan tahan input menu.
+            if sync_state["thread"] is None:
+                worker = threading.Thread(
+                    target=_background_dashboard_sync,
+                    args=(settings, "maxadz_accounts.db", sync_state),
+                    name="maxadz-credit-sync",
+                    daemon=True,
+                )
+                sync_state["thread"] = worker
+                worker.start()
+
             choice = input("MAXADZ » ").strip().lower()
             # Terima format nomor sesuai tampilan menu, misalnya 04 maupun 4.
             choice = choice.lstrip("0") or "0"
