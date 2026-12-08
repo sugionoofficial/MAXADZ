@@ -31,12 +31,12 @@ class TempMailClient:
     def health(self) -> dict[str, Any]:
         return self._json(self.http.get("/api/health"))
 
-    def create_alias(self) -> dict[str, str]:
+    def create_alias(self, tag_length: int = 10) -> dict[str, str]:
         result = self._json(
             self.http.post(
                 "/api/email",
                 params={"name": self.provider},
-                json={"min_name_length": 10, "max_name_length": 10},
+                json={"min_name_length": tag_length, "max_name_length": tag_length},
             )
         )
         if not isinstance(result, dict) or not result.get("email") or not result.get("token"):
