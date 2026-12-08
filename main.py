@@ -184,7 +184,7 @@ def login_flow(
     if refresh and not token_store.save(email, refresh):
         print("Peringatan: refresh token tidak dapat disimpan di penyimpanan aman perangkat.")
     print(f"Login berhasil: {email}")
-    claim_and_refresh_balance(client, db, email, user_id)
+    claim_and_refresh_balance(client, db, token_store, email, user_id)
 
 
 
