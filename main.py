@@ -7,6 +7,7 @@ import time
 from maxadz.client import MaxAdzClient
 from maxadz.config import load_settings
 from maxadz.database import AccountDatabase
+from maxadz.token_store import TokenStore
 
 
 def safe_email(value: str) -> str:
@@ -103,7 +104,9 @@ def claim_and_refresh_balance(
     print("Data akun diperbarui di SQLite.")
 
 
-def register_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
+def register_flow(
+    client: MaxAdzClient, db: AccountDatabase, token_store: TokenStore
+) -> None:
     email = safe_email(input("Email: "))
     send_result = client.send_code(email)
     if not print_result("Kirim kode", send_result):
@@ -140,11 +143,15 @@ def register_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
         return
 
     client.set_tokens(access, refresh)
+    if refresh and not token_store.save(email, refresh):
+        print("Peringatan: refresh token tidak dapat disimpan di penyimpanan aman perangkat.")
     db.upsert_account(email, user_id, None, "PENDING", None)
     claim_and_refresh_balance(client, db, email, user_id)
 
 
-def login_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
+def login_flow(
+    client: MaxAdzClient, db: AccountDatabase, token_store: TokenStore
+) -> None:
     print("\n=== LOGIN AKUN MAXADZ ===")
     email = safe_email(input("Email MaxAdz: "))
     saved = next(
@@ -168,6 +175,8 @@ def login_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
         return
 
     client.set_tokens(access, refresh)
+    if refresh and not token_store.save(email, refresh):
+        print("Peringatan: refresh token tidak dapat disimpan di penyimpanan aman perangkat.")
     print(f"Login berhasil: {email}")
     claim_and_refresh_balance(client, db, email, user_id)
 
@@ -187,22 +196,45 @@ def read_multiline_prompt() -> str:
     return prompt
 
 
-def generate_image_flow(client: MaxAdzClient) -> None:
-    print("\n=== LOGIN UNTUK GENERATE IMAGE ===")
-    email = safe_email(input("Email MaxAdz: "))
-    password = getpass.getpass("Password akun (tidak disimpan): ")
-    login_result = client.login(email, password)
-    if not print_result("Login", login_result):
+def generate_image_flow(
+    client: MaxAdzClient, db: AccountDatabase, token_store: TokenStore
+) -> None:
+    saved = select_saved_account(db)
+    if not saved:
         return
+    email = saved["email"]
+    refresh = token_store.load(email)
+    authenticated = False
 
-    data = login_result.get("data") or {}
-    access = data.get("accessToken")
-    refresh = data.get("refreshToken") or ""
-    if not access:
-        print("Login berhasil, tetapi access token tidak ditemukan.")
-        return
-    client.set_tokens(access, refresh)
-    print(f"Login berhasil: {email}")
+    if refresh:
+        client.set_tokens("", refresh)
+        try:
+            authenticated = client.refresh_session()
+        except Exception:
+            authenticated = False
+        if authenticated:
+            print(f"Sesi akun tersimpan berhasil dipulihkan: {email}")
+            if client.refresh_token and client.refresh_token != refresh:
+                token_store.save(email, client.refresh_token)
+        else:
+            print("Sesi tersimpan tidak dapat diperbarui; login ulang diperlukan.")
+            token_store.delete(email)
+
+    if not authenticated:
+        password = getpass.getpass("Password akun (tidak disimpan): ")
+        login_result = client.login(email, password)
+        if not print_result("Login", login_result):
+            return
+        data = login_result.get("data") or {}
+        access = data.get("accessToken")
+        refresh = data.get("refreshToken") or ""
+        if not access:
+            print("Login berhasil, tetapi access token tidak ditemukan.")
+            return
+        client.set_tokens(access, refresh)
+        if refresh and not token_store.save(email, refresh):
+            print("Peringatan: refresh token tidak dapat disimpan di penyimpanan aman perangkat.")
+        print(f"Login berhasil: {email}")
 
     payload = {
         "mode": 1,
@@ -232,6 +264,8 @@ Pencahayaan dan Warna Gunakan cahaya studio lembut seperti sinar dari jendela be
         return
 
     submit = client.submit_image(payload)
+    if client.refresh_token:
+        token_store.save(email, client.refresh_token)
     if not print_result("Submit generate image", submit):
         return
     result_data = submit.get("data") or {}
@@ -253,6 +287,8 @@ Pencahayaan dan Warna Gunakan cahaya studio lembut seperti sinar dari jendela be
             attempt += 1
             try:
                 status_result = client.get_creation(record_id)
+                if client.refresh_token:
+                    token_store.save(email, client.refresh_token)
                 if is_success(status_result):
                     result = status_result.get("data") or {}
                     result_url = result.get("resultUrl")
@@ -293,6 +329,7 @@ def main() -> int:
         format="%(asctime)s | %(levelname)s | %(message)s",
     )
     db = AccountDatabase("maxadz_accounts.db")
+    token_store = TokenStore()
 
     print("\n========== MAXADZ ==========")
     print("[1] Login akun (email dan password)")
@@ -311,11 +348,11 @@ def main() -> int:
 
         with MaxAdzClient(settings) as client:
             if choice == "1":
-                login_flow(client, db)
+                login_flow(client, db, token_store)
             elif choice == "2":
-                register_flow(client, db)
+                register_flow(client, db, token_store)
             else:
-                generate_image_flow(client)
+                generate_image_flow(client, db, token_store)
         return 0
 
     except KeyboardInterrupt:
