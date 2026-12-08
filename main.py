@@ -93,7 +93,7 @@ def claim_and_refresh_balance(
         print("Input tidak valid; claim harian dilewati.")
 
     # Fetch again after the claim attempt and show the updated credit.
-    print("\\n=== CREDIT TERBARU SETELAH CLAIM ===")
+    print("\n=== CREDIT TERBARU SETELAH CLAIM ===")
     updated_balance = show_balance(client, email)
     db.upsert_account(
         email, user_id,
@@ -181,14 +181,14 @@ def read_multiline_prompt() -> str:
         if line.strip() == ".END":
             break
         lines.append(line)
-    prompt = "\\n".join(lines).strip()
+    prompt = "\n".join(lines).strip()
     if not prompt:
         raise ValueError("Prompt tidak boleh kosong.")
     return prompt
 
 
 def generate_image_flow(client: MaxAdzClient) -> None:
-    print("\\n=== LOGIN UNTUK GENERATE IMAGE ===")
+    print("\n=== LOGIN UNTUK GENERATE IMAGE ===")
     email = safe_email(input("Email MaxAdz: "))
     password = getpass.getpass("Password akun (tidak disimpan): ")
     login_result = client.login(email, password)
@@ -259,14 +259,14 @@ def generate_image_flow(client: MaxAdzClient) -> None:
                     result_url = result.get("resultUrl")
                     if result_url:
                         elapsed = int(time.monotonic() - started)
-                        sys.stdout.write("\\r\\033[K")
+                        sys.stdout.write("\r\033[K")
                         print(f"Generate selesai dalam {elapsed} detik.")
                         print(f"Result URL: {result_url}")
                         print(f"Cover URL: {result.get('coverUrl') or result_url}")
                         return
                     error_msg = result.get("errorMsg")
                     if error_msg:
-                        sys.stdout.write("\\r\\033[K")
+                        sys.stdout.write("\r\033[K")
                         print(f"Generate gagal: {error_msg}")
                         return
                     status_text = f"Status: {result.get('status', 'diproses')}"
@@ -277,17 +277,17 @@ def generate_image_flow(client: MaxAdzClient) -> None:
 
             elapsed = int(time.monotonic() - started)
             sys.stdout.write(
-                f"\\rPercobaan {attempt} | {status_text} | {elapsed} detik berjalan   "
+                f"\rPercobaan {attempt} | {status_text} | {elapsed} detik berjalan   "
             )
             sys.stdout.flush()
             time.sleep(5)
     except KeyboardInterrupt:
-        sys.stdout.write("\\r\\033[K")
+        sys.stdout.write("\r\033[K")
         print("Pemantauan dihentikan. Tugas di server mungkin tetap berjalan.")
 
 def main() -> int:
     # Bersihkan terminal setiap kali program dijalankan.
-    print("\\033[2J\\033[H", end="", flush=True)
+    print("\033[2J\033[H", end="", flush=True)
     settings = load_settings()
     logging.basicConfig(
         level=getattr(logging, settings.log_level, logging.INFO),
