@@ -13,6 +13,67 @@ from maxadz.tempmail_client import TempMailClient
 
 
 
+class UI:
+    RED = "\033[91m"
+    WHITE = "\033[97m"
+    GRAY = "\033[90m"
+    RESET = "\033[0m"
+
+    @classmethod
+    def header(cls):
+        print(cls.RED + r"""
+███╗   ███╗ █████╗ ██╗  ██╗ █████╗ ██████╗ ███████╗
+████╗ ████║██╔══██╗╚██╗██╔╝██╔══██╗██╔══██╗╚══███╔╝
+██╔████╔██║███████║ ╚███╔╝ ███████║██║  ██║  ███╔╝
+██║╚██╔╝██║██╔══██║ ██╔██╗ ██╔══██║██║  ██║ ███╔╝
+██║ ╚═╝ ██║██║  ██║██╔╝ ██╗██║  ██║██████╔╝███████╗
+╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═════╝ ╚══════╝
+""" + cls.RESET)
+        print(cls.GRAY + "IMAGE GENERATION PLATFORM | PREMIUM CONSOLE" + cls.RESET)
+        print(cls.RED + "═" * 62 + cls.RESET)
+
+    @classmethod
+    def menu(cls, account_count: int):
+        print(cls.WHITE + "MAIN MENU" + cls.RESET)
+        print(f"[01] Login akun                 LOGIN")
+        print(f"[02] Register akun baru         REGISTER")
+        print(f"[03] Lihat daftar akun          ACCOUNTS")
+        print(f"[04] Generate image             GENERATE")
+        print(f"[05] TempMail-MCP               MAIL SERVICE")
+        print("[Q ] Keluar dari MAXADZ")
+        print(cls.GRAY + f"APP : READY | ACCOUNTS : {account_count}" + cls.RESET)
+
+
+def print_dashboard_stats(db: AccountDatabase) -> None:
+    accounts = db.list_accounts()
+    total_credit = 0.0
+    accounts_with_balance = 0
+
+    for account in accounts:
+        raw_balance = account.get("balance")
+        if raw_balance is None or str(raw_balance).strip() == "":
+            continue
+        try:
+            value = float(str(raw_balance).replace(",", "").strip())
+        except (TypeError, ValueError):
+            continue
+        total_credit += value
+        accounts_with_balance += 1
+
+    print("\n" + UI.RED + "SYSTEM OVERVIEW" + UI.RESET)
+    print(f"TOTAL ACCOUNTS       : {len(accounts)}")
+    print(f"TOTAL CREDIT         : {total_credit:,.2f}")
+    print(f"ACCOUNTS WITH BALANCE: {accounts_with_balance}")
+    print("\nRECENT ACCOUNTS")
+    if not accounts:
+        print("Belum ada akun tersimpan.")
+    else:
+        for account in accounts[:5]:
+            balance = account.get("balance")
+            balance_text = f"{balance}" if balance not in (None, "") else "Belum tersedia"
+            print(f"- {account.get('email', '-')}: {balance_text}")
+
+
 def masked_input(prompt: str) -> str:
     """Baca input tersembunyi dan tampilkan satu * untuk setiap karakter."""
     print(prompt, end="", flush=True)
@@ -653,8 +714,6 @@ Pencahayaan dan Warna Gunakan cahaya studio lembut seperti sinar dari jendela be
         print("Pemantauan dihentikan. Tugas di server mungkin tetap berjalan.")
 
 def main() -> int:
-    # Bersihkan terminal setiap kali program dijalankan.
-    print("\033[2J\033[H", end="", flush=True)
     settings = load_settings()
     logging.basicConfig(
         level=getattr(logging, settings.log_level, logging.INFO),
@@ -666,38 +725,46 @@ def main() -> int:
     db = AccountDatabase("maxadz_accounts.db")
     token_store = TokenStore()
 
-    print("\n========== MAXADZ ==========")
-    print("[1] Login akun (email dan password)")
-    print("[2] Register akun baru")
-    print("[3] Lihat daftar akun")
-    print("[4] Generate image")
-    print("[5] TempMail-MCP (konfigurasi / registrasi QA)")
-    print("[q] Keluar")
-
     try:
-        choice = input("Pilih menu: ").strip().lower()
-        if choice not in ("1", "2", "3", "4", "5"):
-            return 0
+        while True:
+            print("\033[2J\033[H", end="", flush=True)
+            UI.header()
+            account_count = len(db.list_accounts())
+            UI.menu(account_count)
+            print_dashboard_stats(db)
+            print()
+            choice = input("MAXADZ » ").strip().lower()
 
-        with MaxAdzClient(settings) as client:
-            if choice == "1":
-                login_flow(client, db, token_store)
-            elif choice == "2":
-                register_flow(client, db, token_store)
-            elif choice == "3":
-                refresh_saved_account_balance(client, db, token_store)
-            elif choice == "4":
-                generate_image_flow(client, db, token_store)
-            else:
-                tempmail_menu_flow(client, db, token_store)
-        return 0
+            if choice == "q":
+                print("\nMAXADZ ditutup.")
+                return 0
+            if choice not in ("1", "2", "3", "4", "5"):
+                print("Pilihan tidak valid.")
+                time.sleep(1)
+                continue
+
+            try:
+                with MaxAdzClient(settings) as client:
+                    if choice == "1":
+                        login_flow(client, db, token_store)
+                    elif choice == "2":
+                        register_flow(client, db, token_store)
+                    elif choice == "3":
+                        refresh_saved_account_balance(client, db, token_store)
+                    elif choice == "4":
+                        generate_image_flow(client, db, token_store)
+                    elif choice == "5":
+                        tempmail_menu_flow(client, db, token_store)
+            except KeyboardInterrupt:
+                print("\nProses dibatalkan.")
+            except Exception as exc:
+                print(f"Error: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+            input("\nTekan Enter untuk kembali ke menu utama...")
 
     except KeyboardInterrupt:
-        print("\nDibatalkan oleh pengguna.")
+        print("\nMAXADZ dihentikan.")
         return 130
-    except Exception as exc:
-        print(f"Error: {type(exc).__name__}: {exc}", file=sys.stderr)
-        return 1
     finally:
         db.close()
 
