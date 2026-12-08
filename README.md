@@ -1,22 +1,24 @@
 # MAXADZ
 
-CLI Python untuk pengujian alur autentikasi MaxAdz dan pencatatan akun QA lokal.
+Python CLI untuk pengujian akun MaxAdz dan pencatatan metadata akun QA lokal.
 
-## Fitur
-- Kirim kode email dan registrasi satu akun QA per proses.
-- OTP, password, dan invite code dimasukkan manual.
-- Setelah registrasi berhasil, operator dapat memilih klaim harian dengan konfirmasi `y/n`.
-- Setelah klaim berhasil/gagal/dilewati, aplikasi mencoba membaca balance dan menampilkan email.
-- Riwayat email, user ID, balance terakhir, dan status klaim disimpan di SQLite.
-- Access/refresh token hanya berada di memori selama proses; password, OTP, dan token tidak disimpan.
-- Menu riwayat untuk melihat data SQLite.
+## Menu awal
+- Login akun tersimpan
+- Register akun baru
+- Lihat daftar akun
+- Keluar
+
+Saat login, pilih satu akun dari daftar SQLite, masukkan password secara manual, lalu aplikasi login. Password tidak disimpan. Setelah login, aplikasi menampilkan email dan credit, menawarkan klaim harian dengan konfirmasi `y/n`, lalu mengambil dan menampilkan credit terbaru.
+
+Setelah registrasi sukses, token sesi dipakai sementara untuk menawarkan klaim harian dan membaca credit. Email dan metadata akun disimpan ke SQLite.
 
 ## Endpoint
 - `POST /api/auth/email/send-code?lang=id`
 - `POST /api/auth/email/register?lang=id`
+- `POST /api/auth/email/login?lang=id`
 - `POST /api/marketing/activity/DAILY_LOGIN/claim?lang=id`
 - `GET /api/points/balance?lang=id`
-- `POST /api/auth/refresh?lang=id` (dipakai ulang jika access token mendapat HTTP 401)
+- `POST /api/auth/refresh?lang=id` (retry setelah HTTP 401)
 
 ## Instalasi PowerShell
 ```powershell
@@ -38,11 +40,11 @@ cp .env.example .env
 python main.py
 ```
 
-Database `maxadz_accounts.db` dibuat otomatis di folder proyek.
+Database `maxadz_accounts.db` dibuat otomatis. Jika Anda sudah memakai database dari versi sebelumnya, tabel akun tetap kompatibel.
 
-## Keamanan dan batas penggunaan
-- Database hanya menyimpan metadata; tidak menyimpan password, OTP, access token, atau refresh token.
-- Jangan commit file `.env` atau database lokal yang berisi data akun.
-- Jalankan hanya untuk akun dan pengujian yang diotorisasi.
-- Tidak ada loop pendaftaran massal atau otomasi pengumpulan bonus/referral lintas akun.
+## Keamanan
+- SQLite menyimpan email, user ID, credit terakhir, dan status claim.
+- Password diminta saat login dan tidak disimpan.
+- Access/refresh token hanya berada di memori proses; jangan bagikan token.
+- Jalankan hanya untuk akun yang diotorisasi. Satu akun diproses per sesi; tidak ada loop claim lintas akun.
 - Jangan melewati CAPTCHA, verifikasi, rate limit, atau kontrol anti-abuse.
