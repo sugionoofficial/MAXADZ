@@ -13,6 +13,7 @@ class MaxAdzClient:
     CLAIM_DAILY_PATH = "/api/marketing/activity/DAILY_LOGIN/claim?lang=id"
     BALANCE_PATH = "/api/points/balance?lang=id"
     REFRESH_PATH = "/api/auth/refresh?lang=id"
+    IMAGE_SUBMIT_PATH = "/api/creation/submit?lang=id"
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -122,6 +123,16 @@ class MaxAdzClient:
 
     def get_balance(self) -> dict[str, Any]:
         return self._authorized_json("GET", self.BALANCE_PATH)
+
+    def submit_image(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._json_response(
+            self._request("POST", self.IMAGE_SUBMIT_PATH, payload=payload, authenticated=True)
+        )
+
+    def get_creation(self, record_id: str) -> dict[str, Any]:
+        if not record_id.isdigit():
+            raise ValueError("Record ID tidak valid.")
+        return self._authorized_json("GET", f"/api/creation/{record_id}?lang=id")
 
     def close(self) -> None:
         self._http.close()
