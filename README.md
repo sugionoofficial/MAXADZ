@@ -9,6 +9,7 @@ Menu utama:
 - Register akun baru
 - Lihat daftar akun
 - Generate image
+- TempMail-MCP (konfigurasi dan registrasi QA satu akun)
 - Keluar
 
 Saat login, pilih satu akun dari daftar SQLite, masukkan password secara manual, lalu aplikasi login. Password dan kode OTP dimasukkan dengan tampilan karakter `*` agar isi aslinya tidak terlihat. Password tidak disimpan.
@@ -28,10 +29,11 @@ MAXADZ dapat menggunakan instance [Tempmail-MCP](https://github.com/sugionooffic
    ```dotenv
    TEMPMAIL_API_URL=http://127.0.0.1:8000
    TEMPMAIL_PROVIDER=gmail
+   TEMPMAIL_TAG_LENGTH=10
    TEMPMAIL_OTP_TIMEOUT=180
    ```
    Jika MAXADZ dan Tempmail-MCP berjalan pada perangkat/mesin berbeda, ganti URL dengan alamat server Tempmail-MCP yang dapat dijangkau MAXADZ.
-5. Jalankan `python main.py`, lalu pilih menu `[5] Auto Register (Testing - 1 akun)`.
+5. Jalankan `python main.py`, pilih menu `[5] TempMail-MCP`, lalu pilih konfigurasi atau registrasi satu akun pengujian. Menu konfigurasi dapat menyimpan URL API, provider, panjang Mail Tag acak (4-20), dan batas tunggu OTP ke file `.env` MAXADZ.
 
 MAXADZ meminta satu alias Gmail Tag+ dari provider `gmail`, mengirim permintaan OTP ke MAXADZ, memeriksa inbox melalui REST API, dan mencoba mendeteksi kode verifikasi. Password serta invite code MAXADZ tetap dimasukkan manual. Sebelum request registrasi dikirim, pengguna wajib mengetik `REGISTER` sebagai konfirmasi. Setelah berhasil, sesi disimpan melalui OS credential manager dan saldo ditampilkan.
 
