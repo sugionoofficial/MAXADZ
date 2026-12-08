@@ -1,4 +1,3 @@
-import logging
 import time
 from typing import Any
 
@@ -6,16 +5,19 @@ import httpx
 
 from .config import Settings
 
-logger = logging.getLogger("maxadz")
-
 
 class MaxAdzClient:
     SEND_CODE_PATH = "/api/auth/email/send-code?lang=id"
     REGISTER_PATH = "/api/auth/email/register?lang=id"
+    CLAIM_DAILY_PATH = "/api/marketing/activity/DAILY_LOGIN/claim?lang=id"
+    BALANCE_PATH = "/api/points/balance?lang=id"
+    REFRESH_PATH = "/api/auth/refresh?lang=id"
 
     def __init__(self, settings: Settings):
         self.settings = settings
         self._last_request_at = 0.0
+        self._access_token: str | None = None
+        self._refresh_token: str | None = None
         self._http = httpx.Client(
             base_url=settings.base_url,
             timeout=settings.timeout,
@@ -26,15 +28,33 @@ class MaxAdzClient:
             },
         )
 
-    def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def _wait_rate_limit(self) -> None:
         elapsed = time.monotonic() - self._last_request_at
         delay = self.settings.request_interval - elapsed
         if delay > 0:
             time.sleep(delay)
 
-        # Never log request bodies: they contain email, password, and OTP.
-        response = self._http.post(path, json=payload)
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        payload: dict[str, Any] | None = None,
+        authenticated: bool = False,
+    ) -> httpx.Response:
+        self._wait_rate_limit()
+        headers = {}
+        if authenticated:
+            if not self._access_token:
+                raise RuntimeError("Access token belum tersedia.")
+            headers["Authorization"] = f"Bearer {self._access_token}"
+
+        response = self._http.request(method, path, json=payload, headers=headers)
         self._last_request_at = time.monotonic()
+        return response
+
+    @staticmethod
+    def _json_response(response: httpx.Response) -> dict[str, Any]:
         response.raise_for_status()
         try:
             body = response.json()
@@ -43,6 +63,9 @@ class MaxAdzClient:
         if not isinstance(body, dict):
             raise RuntimeError("Format respons server tidak sesuai.")
         return body
+
+    def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._json_response(self._request("POST", path, payload=payload))
 
     def send_code(self, email: str) -> dict[str, Any]:
         return self._post(self.SEND_CODE_PATH, {"email": email})
@@ -59,6 +82,41 @@ class MaxAdzClient:
                 "inviteCode": invite_code,
             },
         )
+
+    def set_tokens(self, access_token: str, refresh_token: str) -> None:
+        self._access_token = access_token
+        self._refresh_token = refresh_token
+
+    def refresh_access_token(self) -> bool:
+        if not self._refresh_token:
+            return False
+        response = self._request(
+            "POST", self.REFRESH_PATH, payload={"refreshToken": self._refresh_token}
+        )
+        body = self._json_response(response)
+        data = body.get("data") or {}
+        if body.get("success") is not True or body.get("code") != 0:
+            return False
+        access = data.get("accessToken")
+        refresh = data.get("refreshToken")
+        if not access:
+            return False
+        self._access_token = access
+        if refresh:
+            self._refresh_token = refresh
+        return True
+
+    def _authorized_json(self, method: str, path: str) -> dict[str, Any]:
+        response = self._request(method, path, authenticated=True)
+        if response.status_code == 401 and self.refresh_access_token():
+            response = self._request(method, path, authenticated=True)
+        return self._json_response(response)
+
+    def claim_daily(self) -> dict[str, Any]:
+        return self._authorized_json("POST", self.CLAIM_DAILY_PATH)
+
+    def get_balance(self) -> dict[str, Any]:
+        return self._authorized_json("GET", self.BALANCE_PATH)
 
     def close(self) -> None:
         self._http.close()
