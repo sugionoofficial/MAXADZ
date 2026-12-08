@@ -314,7 +314,7 @@ def tempmail_register_flow(
     provider = os.getenv("TEMPMAIL_PROVIDER", "gmail").strip() or "gmail"
     timeout = int(os.getenv("TEMPMAIL_OTP_TIMEOUT", "180"))
 
-    print("\\n=== AUTO REGISTER (PENGUJIAN SATU AKUN) ===")
+    print("\n=== AUTO REGISTER (PENGUJIAN SATU AKUN) ===")
     print(f"TempMail API: {api_url}")
     print(f"Provider: {provider}")
     print("App Password Gmail tetap disimpan di konfigurasi server Tempmail-MCP, bukan di MAXADZ.")
@@ -340,7 +340,7 @@ def tempmail_register_flow(
         started = time.monotonic()
         seen_ids: set[str] = set()
         otp = None
-        spinner_frames = ("|", "/", "-", "\\\\")
+        spinner_frames = ("|", "/", "-", "\\")
         spinner_index = 0
         try:
             while time.monotonic() - started < timeout and not otp:
@@ -356,7 +356,7 @@ def tempmail_register_flow(
                         break
 
                 if otp:
-                    sys.stdout.write("\\r\\033[2K")
+                    sys.stdout.write("\r\033[2K")
                     sys.stdout.flush()
                     print(f"OTP terdeteksi: {otp}")
                     break
@@ -365,23 +365,23 @@ def tempmail_register_flow(
                 frame = spinner_frames[spinner_index % len(spinner_frames)]
                 spinner_index += 1
                 sys.stdout.write(
-                    f"\\r\\033[2K{frame} Menunggu OTP | Runtime {elapsed:02d}s"
+                    f"\r\033[2K{frame} Menunggu OTP | Runtime {elapsed:02d}s"
                 )
                 sys.stdout.flush()
                 time.sleep(5)
         except KeyboardInterrupt:
-            sys.stdout.write("\\r\\033[2K")
+            sys.stdout.write("\r\033[2K")
             sys.stdout.flush()
             print("Pemantauan OTP dibatalkan.")
             return
 
         if not otp:
-            sys.stdout.write("\\r\\033[2K")
+            sys.stdout.write("\r\033[2K")
             sys.stdout.flush()
             print("OTP belum terdeteksi otomatis.")
             otp = masked_input("Masukkan OTP secara manual: ").strip()
 
-        if not re.fullmatch(r"\\d{4,8}", otp):
+        if not re.fullmatch(r"\d{4,8}", otp):
             raise ValueError("Format OTP tidak valid.")
 
         password = masked_input("Password akun MAXADZ baru: ")
