@@ -73,13 +73,13 @@ class TempMailClient:
 
     @staticmethod
     def extract_otp(message: dict[str, Any]) -> str | None:
-        text = "\\n".join(
+        text = "\n".join(
             str(message.get(key) or "")
             for key in ("subject", "body_text", "body_html")
         )
         patterns = (
-            r"(?i)(?:otp|verification\\s*code|verify\\s*code|security\\s*code|kode\\s*verifikasi|kode)\\D{0,35}(\\d{4,8})",
-            r"(?<!\\d)(\\d{6})(?!\\d)",
+            r"(?i)(?:otp|verification\s*code|verify\s*code|security\s*code|kode\s*verifikasi|kode)\D{0,35}(\d{4,8})",
+            r"(?<!\d)(\d{6})(?!\d)",
         )
         for pattern in patterns:
             match = re.search(pattern, text)
