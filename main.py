@@ -508,7 +508,7 @@ def tempmail_register_flow(
                 frame = spinner_frames[spinner_index % len(spinner_frames)]
                 spinner_index += 1
                 sys.stdout.write(
-                    f"\r\033[2K{frame} Menunggu OTP | Runtime {elapsed:02d}s"
+                    f"\r\033[2K\033[1;92m{frame} Menunggu OTP | Runtime {elapsed:02d}s\033[0m"
                 )
                 sys.stdout.flush()
                 time.sleep(5)
@@ -705,7 +705,7 @@ Pencahayaan dan Warna Gunakan cahaya studio lembut seperti sinar dari jendela be
             frame = spinner_frames[spinner_index % len(spinner_frames)]
             spinner_index += 1
             line = f"{frame} Generate image | Percobaan {attempt} | {status_text} | Runtime {elapsed:02d}s"
-            sys.stdout.write("\r\033[2K" + line)
+            sys.stdout.write("\r\033[2K\033[1;92m" + line + "\033[0m")
             sys.stdout.flush()
             time.sleep(0.1)
     except KeyboardInterrupt:
