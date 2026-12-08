@@ -144,13 +144,14 @@ def register_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
 
 
 def login_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
-    selected = select_saved_account(db)
-    if selected is None:
-        return
-
-    email = selected["email"]
-    print(f"\nAkun dipilih: {email}")
-    print(f"Credit terakhir tersimpan: {selected['balance'] or 'belum tersedia'}")
+    print("\n=== LOGIN AKUN MAXADZ ===")
+    email = safe_email(input("Email MaxAdz: "))
+    saved = next(
+        (row for row in db.list_accounts() if row["email"].lower() == email.lower()),
+        None,
+    )
+    if saved:
+        print(f"Credit terakhir tersimpan: {saved['balance'] or 'belum tersedia'}")
     password = getpass.getpass("Password akun (tidak disimpan): ")
 
     result = client.login(email, password)
@@ -160,7 +161,7 @@ def login_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
     data = result.get("data") or {}
     access = data.get("accessToken")
     refresh = data.get("refreshToken") or ""
-    user_id = str(data.get("userId") or selected.get("user_id") or "")
+    user_id = str(data.get("userId") or (saved or {}).get("user_id") or "")
     if not access:
         print("Login sukses, tetapi access token tidak ditemukan.")
         return
@@ -179,7 +180,7 @@ def main() -> int:
     db = AccountDatabase("maxadz_accounts.db")
 
     print("\n========== MAXADZ ==========")
-    print("[1] Login akun tersimpan")
+    print("[1] Login akun (email dan password)")
     print("[2] Register akun baru")
     print("[3] Lihat daftar akun")
     print("[q] Keluar")
