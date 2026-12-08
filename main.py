@@ -20,7 +20,6 @@ def is_success(body: dict) -> bool:
 
 
 def print_result(label: str, body: dict) -> bool:
-    # Registration response contains bearer tokens; never print response data.
     success = is_success(body)
     message = body.get("msg") or body.get("desc") or "Tidak ada pesan"
     print(f"{label}: {'BERHASIL' if success else 'GAGAL'}")
@@ -30,18 +29,137 @@ def print_result(label: str, body: dict) -> bool:
     return success
 
 
-def show_account_history(db: AccountDatabase) -> None:
+def select_saved_account(db: AccountDatabase) -> dict | None:
     rows = db.list_accounts()
-    print("\n=== RIWAYAT AKUN (SQLite) ===")
+    print("\n=== AKUN TERSIMPAN ===")
     if not rows:
-        print("Belum ada data akun.")
+        print("Belum ada akun tersimpan. Pilih Register untuk menambahkan akun.")
+        return None
+    for index, row in enumerate(rows, start=1):
+        balance = row["balance"] if row["balance"] is not None else "belum tersedia"
+        print(f"[{index}] {row['email']} | Credit tersimpan: {balance}")
+    while True:
+        choice = input("Pilih nomor akun (0 untuk batal): ").strip()
+        if choice == "0":
+            return None
+        if choice.isdigit() and 1 <= int(choice) <= len(rows):
+            return rows[int(choice) - 1]
+        print("Pilihan tidak valid.")
+
+
+def show_balance(client: MaxAdzClient, email: str) -> str | None:
+    print("\n=== INFORMASI AKUN ===")
+    print(f"Email: {email}")
+    try:
+        result = client.get_balance()
+        if not is_success(result):
+            print("Credit: gagal dibaca dari server.")
+            print(f"Pesan: {result.get('msg') or result.get('desc') or 'Tidak diketahui'}")
+            return None
+        data = result.get("data") or {}
+        balance = data.get("balance")
+        print(f"Credit: {balance if balance is not None else 'tidak tersedia'}")
+        return None if balance is None else str(balance)
+    except Exception as exc:
+        print(f"Credit: gagal dibaca ({type(exc).__name__}).")
+        return None
+
+
+def claim_and_refresh_balance(
+    client: MaxAdzClient, db: AccountDatabase, email: str, user_id: str
+) -> None:
+    answer = input("Claim daily bonus? (y/n): ").strip().lower()
+    claim_status = "SKIPPED"
+    reward = None
+
+    if answer == "y":
+        try:
+            claim_result = client.claim_daily()
+            if print_result("Claim harian", claim_result):
+                claim_status = "SUCCESS"
+                reward = (claim_result.get("data") or {}).get("rewardAmount")
+            else:
+                claim_status = "FAILED"
+        except Exception as exc:
+            claim_status = "FAILED"
+            print(f"Claim harian: GAGAL ({type(exc).__name__})")
+    elif answer == "n":
+        print("Claim harian dilewati.")
+    else:
+        print("Input tidak valid; claim harian dilewati.")
+
+    # Balance is fetched after claim attempt, including when claim failed or was skipped.
+    balance = show_balance(client, email)
+    db.upsert_account(email, user_id, balance, claim_status, reward)
+    print("Data akun diperbarui di SQLite.")
+
+
+def register_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
+    email = safe_email(input("Email: "))
+    send_result = client.send_code(email)
+    if not print_result("Kirim kode", send_result):
         return
-    for row in rows:
-        print(
-            f"Email: {row['email']} | User ID: {row['user_id'] or '-'} | "
-            f"Balance terakhir: {row['balance'] if row['balance'] is not None else '-'} | "
-            f"Claim: {row['claim_status'] or '-'} | Update: {row['updated_at']}"
-        )
+
+    print("Periksa inbox email tersebut.")
+    otp = getpass.getpass("Kode verifikasi (input tersembunyi): ").strip()
+    if not re.fullmatch(r"\d{4,8}", otp):
+        raise ValueError("Format kode verifikasi tidak valid.")
+
+    password = getpass.getpass("Password akun (input tersembunyi): ")
+    if len(password) < 8:
+        raise ValueError("Password minimal 8 karakter.")
+    invite_code = input("Invite code (manual): ").strip()
+    if not invite_code:
+        raise ValueError("Invite code wajib diisi.")
+
+    confirm = input(f"Konfirmasi registrasi untuk {email}? Ketik REGISTER: ")
+    if confirm != "REGISTER":
+        print("Dibatalkan. Tidak ada request registrasi dikirim.")
+        return
+
+    result = client.register(email, password, otp, invite_code)
+    if not print_result("Registrasi", result):
+        return
+
+    data = result.get("data") or {}
+    access = data.get("accessToken")
+    refresh = data.get("refreshToken") or ""
+    user_id = str(data.get("userId") or "")
+    if not access:
+        print("Registrasi sukses, tetapi token tidak ditemukan; sesi tidak dapat dilanjutkan.")
+        db.upsert_account(email, user_id, None, "NOT_ATTEMPTED", None)
+        return
+
+    client.set_tokens(access, refresh)
+    db.upsert_account(email, user_id, None, "PENDING", None)
+    claim_and_refresh_balance(client, db, email, user_id)
+
+
+def login_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
+    selected = select_saved_account(db)
+    if selected is None:
+        return
+
+    email = selected["email"]
+    print(f"\nAkun dipilih: {email}")
+    print(f"Credit terakhir tersimpan: {selected['balance'] or 'belum tersedia'}")
+    password = getpass.getpass("Password akun (tidak disimpan): ")
+
+    result = client.login(email, password)
+    if not print_result("Login", result):
+        return
+
+    data = result.get("data") or {}
+    access = data.get("accessToken")
+    refresh = data.get("refreshToken") or ""
+    user_id = str(data.get("userId") or selected.get("user_id") or "")
+    if not access:
+        print("Login sukses, tetapi access token tidak ditemukan.")
+        return
+
+    client.set_tokens(access, refresh)
+    print(f"Login berhasil: {email}")
+    claim_and_refresh_balance(client, db, email, user_id)
 
 
 def main() -> int:
@@ -52,98 +170,26 @@ def main() -> int:
     )
     db = AccountDatabase("maxadz_accounts.db")
 
-    print("MAXADZ — registrasi QA satu akun per proses")
-    print("OTP manual. Token hanya disimpan sementara di memori proses.")
+    print("\n========== MAXADZ ==========")
+    print("[1] Login akun tersimpan")
+    print("[2] Register akun baru")
+    print("[3] Lihat daftar akun")
+    print("[q] Keluar")
+
     try:
-        menu = input("[1] Registrasi akun QA  [2] Lihat riwayat SQLite  [q] Keluar: ").strip().lower()
-        if menu == "2":
-            show_account_history(db)
+        choice = input("Pilih menu: ").strip().lower()
+        if choice == "3":
+            select_saved_account(db)
             return 0
-        if menu != "1":
+        if choice not in ("1", "2"):
             return 0
 
-        email = safe_email(input("Email: "))
         with MaxAdzClient(settings) as client:
-            send_result = client.send_code(email)
-            if not print_result("Kirim kode", send_result):
-                return 1
-
-            print("Periksa inbox email tersebut.")
-            otp = getpass.getpass("Kode verifikasi (input tersembunyi): ").strip()
-            if not re.fullmatch(r"\d{4,8}", otp):
-                raise ValueError("Format kode verifikasi tidak valid.")
-
-            password = getpass.getpass("Password akun (input tersembunyi): ")
-            if len(password) < 8:
-                raise ValueError("Password minimal 8 karakter.")
-
-            invite_code = input("Invite code (manual): ").strip()
-            if not invite_code:
-                raise ValueError("Invite code wajib diisi.")
-
-            confirm = input(f"Konfirmasi registrasi untuk {email}? Ketik REGISTER: ")
-            if confirm != "REGISTER":
-                print("Dibatalkan. Tidak ada request registrasi dikirim.")
-                return 0
-
-            register_result = client.register(email, password, otp, invite_code)
-            if not print_result("Registrasi", register_result):
-                return 1
-
-            data = register_result.get("data") or {}
-            access_token = data.get("accessToken")
-            refresh_token = data.get("refreshToken")
-            user_id = str(data.get("userId") or "")
-            if not access_token:
-                print("Registrasi sukses, tetapi access token tidak ditemukan; klaim dilewati.")
-                db.upsert_account(email, user_id, None, "NOT_ATTEMPTED", None)
-                return 0
-
-            client.set_tokens(access_token, refresh_token or "")
-            db.upsert_account(email, user_id, None, "PENDING", None)
-
-            claim_status = "SKIPPED"
-            claim_reward = None
-            answer = input("Claim daily bonus? (y/n): ").strip().lower()
-            if answer == "y":
-                try:
-                    claim_result = client.claim_daily()
-                    if print_result("Claim harian", claim_result):
-                        claim_status = "SUCCESS"
-                        claim_data = claim_result.get("data") or {}
-                        claim_reward = claim_data.get("rewardAmount")
-                    else:
-                        claim_status = "FAILED"
-                except Exception as exc:
-                    claim_status = "FAILED"
-                    print(f"Claim harian: GAGAL ({type(exc).__name__})")
-            elif answer == "n":
-                print("Claim harian dilewati.")
+            if choice == "1":
+                login_flow(client, db)
             else:
-                print("Input bukan y/n; claim harian dilewati.")
-
-            balance_value = None
-            try:
-                balance_result = client.get_balance()
-                if is_success(balance_result):
-                    balance_data = balance_result.get("data") or {}
-                    balance_value = balance_data.get("balance")
-                    print("\n=== HASIL AKUN ===")
-                    print(f"Email: {email}")
-                    print(f"Balance: {balance_value if balance_value is not None else 'tidak tersedia'}")
-                else:
-                    print("\n=== HASIL AKUN ===")
-                    print(f"Email: {email}")
-                    print("Balance: gagal dibaca dari server.")
-                    print(f"Pesan server: {balance_result.get('msg') or balance_result.get('desc')}")
-            except Exception as exc:
-                print("\n=== HASIL AKUN ===")
-                print(f"Email: {email}")
-                print(f"Balance: gagal dibaca ({type(exc).__name__}).")
-
-            db.upsert_account(email, user_id, balance_value, claim_status, claim_reward)
-            print("Riwayat akun disimpan ke maxadz_accounts.db.")
-            return 0
+                register_flow(client, db)
+        return 0
 
     except KeyboardInterrupt:
         print("\nDibatalkan oleh pengguna.")
