@@ -1,4 +1,5 @@
 import getpass
+import sys
 import logging
 import re
 import sys
@@ -8,6 +9,68 @@ from maxadz.client import MaxAdzClient
 from maxadz.config import load_settings
 from maxadz.database import AccountDatabase
 from maxadz.token_store import TokenStore
+
+
+
+
+def masked_input(prompt: str) -> str:
+    """Baca input tanpa menampilkan karakter asli; tampilkan satu * per karakter."""
+    print(prompt, end="", flush=True)
+    if sys.platform == "win32":
+        import msvcrt
+
+        chars = []
+        while True:
+            char = msvcrt.getwch()
+            if char in ("\\r", "\\n"):
+                print()
+                break
+            if char == "\\x03":
+                raise KeyboardInterrupt
+            if char == "\\x08":
+                if chars:
+                    chars.pop()
+                    sys.stdout.write("\\b \\b")
+                    sys.stdout.flush()
+                continue
+            if char in ("\\x00", "\\xe0"):
+                msvcrt.getwch()
+                continue
+            if char.isprintable():
+                chars.append(char)
+                sys.stdout.write("*")
+                sys.stdout.flush()
+        return "".join(chars)
+
+    import termios
+    import tty
+
+    fd = sys.stdin.fileno()
+    old_settings = termios.tcgetattr(fd)
+    chars = []
+    try:
+        tty.setraw(fd)
+        while True:
+            char = sys.stdin.read(1)
+            if char in ("\\r", "\\n"):
+                sys.stdout.write("\\r\\n")
+                sys.stdout.flush()
+                break
+            if char in ("\\x03",):
+                raise KeyboardInterrupt
+            if char in ("\\x7f", "\\x08"):
+                if chars:
+                    chars.pop()
+                    sys.stdout.write("\\b \\b")
+                    sys.stdout.flush()
+                continue
+            if char.isprintable():
+                chars.append(char)
+                sys.stdout.write("*")
+                sys.stdout.flush()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+    return "".join(chars)
 
 
 def safe_email(value: str) -> str:
@@ -119,11 +182,11 @@ def register_flow(
         return
 
     print("Periksa inbox email tersebut.")
-    otp = getpass.getpass("Kode verifikasi (input tersembunyi): ").strip()
+    otp = masked_input("Kode verifikasi: ").strip()
     if not re.fullmatch(r"\d{4,8}", otp):
         raise ValueError("Format kode verifikasi tidak valid.")
 
-    password = getpass.getpass("Password akun (input tersembunyi): ")
+    password = masked_input("Password akun: ")
     if len(password) < 8:
         raise ValueError("Password minimal 8 karakter.")
     invite_code = input("Invite code (manual): ").strip()
@@ -166,7 +229,7 @@ def login_flow(
     )
     if saved:
         print(f"Credit terakhir tersimpan: {saved['balance'] or 'belum tersedia'}")
-    password = getpass.getpass("Password akun (tidak disimpan): ")
+    password = masked_input("Password akun: ")
 
     result = client.login(email, password)
     if not print_result("Login", result):
@@ -227,7 +290,7 @@ def generate_image_flow(
             token_store.delete(email)
 
     if not authenticated:
-        password = getpass.getpass("Password akun (tidak disimpan): ")
+        password = masked_input("Password akun: ")
         login_result = client.login(email, password)
         if not print_result("Login", login_result):
             return
