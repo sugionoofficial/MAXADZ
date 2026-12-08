@@ -9,6 +9,7 @@ from .config import Settings
 class MaxAdzClient:
     SEND_CODE_PATH = "/api/auth/email/send-code?lang=id"
     REGISTER_PATH = "/api/auth/email/register?lang=id"
+    LOGIN_PATH = "/api/auth/email/login?lang=id"
     CLAIM_DAILY_PATH = "/api/marketing/activity/DAILY_LOGIN/claim?lang=id"
     BALANCE_PATH = "/api/points/balance?lang=id"
     REFRESH_PATH = "/api/auth/refresh?lang=id"
@@ -48,7 +49,6 @@ class MaxAdzClient:
             if not self._access_token:
                 raise RuntimeError("Access token belum tersedia.")
             headers["Authorization"] = f"Bearer {self._access_token}"
-
         response = self._http.request(method, path, json=payload, headers=headers)
         self._last_request_at = time.monotonic()
         return response
@@ -70,6 +70,9 @@ class MaxAdzClient:
     def send_code(self, email: str) -> dict[str, Any]:
         return self._post(self.SEND_CODE_PATH, {"email": email})
 
+    def login(self, email: str, password: str) -> dict[str, Any]:
+        return self._post(self.LOGIN_PATH, {"email": email, "password": password})
+
     def register(
         self, email: str, password: str, verification_code: str, invite_code: str
     ) -> dict[str, Any]:
@@ -90,10 +93,12 @@ class MaxAdzClient:
     def refresh_access_token(self) -> bool:
         if not self._refresh_token:
             return False
-        response = self._request(
-            "POST", self.REFRESH_PATH, payload={"refreshToken": self._refresh_token}
+        body = self._json_response(
+            self._request(
+                "POST", self.REFRESH_PATH,
+                payload={"refreshToken": self._refresh_token},
+            )
         )
-        body = self._json_response(response)
         data = body.get("data") or {}
         if body.get("success") is not True or body.get("code") != 0:
             return False
