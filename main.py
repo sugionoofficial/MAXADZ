@@ -68,7 +68,11 @@ def show_balance(client: MaxAdzClient, email: str) -> str | None:
 
 
 def claim_and_refresh_balance(
-    client: MaxAdzClient, db: AccountDatabase, email: str, user_id: str
+    client: MaxAdzClient,
+    db: AccountDatabase,
+    token_store: TokenStore,
+    email: str,
+    user_id: str,
 ) -> None:
     # Show current credit immediately after login/registration.
     current_balance = show_balance(client, email)
@@ -101,6 +105,8 @@ def claim_and_refresh_balance(
         updated_balance if updated_balance is not None else current_balance,
         claim_status, reward
     )
+    if client.refresh_token and not token_store.save(email, client.refresh_token):
+        print("Peringatan: refresh token terbaru gagal disimpan di credential manager.")
     print("Data akun diperbarui di SQLite.")
 
 
@@ -146,7 +152,7 @@ def register_flow(
     if refresh and not token_store.save(email, refresh):
         print("Peringatan: refresh token tidak dapat disimpan di penyimpanan aman perangkat.")
     db.upsert_account(email, user_id, None, "PENDING", None)
-    claim_and_refresh_balance(client, db, email, user_id)
+    claim_and_refresh_balance(client, db, token_store, email, user_id)
 
 
 def login_flow(
