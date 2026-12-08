@@ -17,6 +17,26 @@ Setelah login, aplikasi menampilkan email dan credit, menawarkan klaim harian de
 
 Setelah login atau registrasi, refresh token disimpan melalui OS credential manager menggunakan paket `keyring` (Windows Credential Manager pada Windows). Token tidak disimpan sebagai teks biasa di SQLite. Pada menu Generate Image, pilih akun tersimpan; aplikasi mencoba memulihkan sesi dengan refresh token terlebih dahulu dan hanya meminta password jika sesi tidak dapat diperbarui. Jika server merotasi refresh token, token baru disimpan kembali.
 
+## Integrasi TempMail-MCP (pengujian satu akun)
+
+MAXADZ dapat menggunakan instance [Tempmail-MCP](https://github.com/sugionoofficial/Tempmail-MCP) melalui REST API lokal atau URL server milik Anda.
+
+1. Jalankan Tempmail-MCP secara terpisah dan pastikan `/api/health` dapat diakses.
+2. Pada file `.env` di folder Tempmail-MCP, atur `GMAIL_EMAIL` dan `GMAIL_APP_PASSWORD`. App Password adalah kredensial Gmail khusus aplikasi, bukan password login Gmail. Jangan masukkan kredensial ini ke MAXADZ atau commit ke Git.
+3. Jalankan server Tempmail-MCP. Untuk konfigurasi lokal default, API tersedia di `http://127.0.0.1:8000`.
+4. Pada file `.env` MAXADZ, atur:
+   ```dotenv
+   TEMPMAIL_API_URL=http://127.0.0.1:8000
+   TEMPMAIL_PROVIDER=gmail
+   TEMPMAIL_OTP_TIMEOUT=180
+   ```
+   Jika MAXADZ dan Tempmail-MCP berjalan pada perangkat/mesin berbeda, ganti URL dengan alamat server Tempmail-MCP yang dapat dijangkau MAXADZ.
+5. Jalankan `python main.py`, lalu pilih menu `[5] Auto Register (Testing - 1 akun)`.
+
+MAXADZ meminta satu alias Gmail Tag+ dari provider `gmail`, mengirim permintaan OTP ke MAXADZ, memeriksa inbox melalui REST API, dan mencoba mendeteksi kode verifikasi. Password serta invite code MAXADZ tetap dimasukkan manual. Sebelum request registrasi dikirim, pengguna wajib mengetik `REGISTER` sebagai konfirmasi. Setelah berhasil, sesi disimpan melalui OS credential manager dan saldo ditampilkan.
+
+Menu ini hanya menjalankan satu registrasi pengujian per pemanggilan. Tidak ada loop pembuatan akun, rotasi akun, atau klaim reward otomatis. Klaim harian tetap memerlukan konfirmasi `y/n` terpisah.
+
 ## Generate image
 
 Pilih menu `Generate image`, pilih akun dari daftar akun tersimpan, lalu konfirmasi pengiriman. Sesi dipulihkan otomatis menggunakan refresh token yang tersimpan di OS credential manager. Jika token sudah kedaluwarsa atau dicabut oleh server, aplikasi meminta login ulang.
