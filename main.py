@@ -68,6 +68,9 @@ def show_balance(client: MaxAdzClient, email: str) -> str | None:
 def claim_and_refresh_balance(
     client: MaxAdzClient, db: AccountDatabase, email: str, user_id: str
 ) -> None:
+    # Show current credit immediately after login/registration.
+    current_balance = show_balance(client, email)
+
     answer = input("Claim daily bonus? (y/n): ").strip().lower()
     claim_status = "SKIPPED"
     reward = None
@@ -88,9 +91,14 @@ def claim_and_refresh_balance(
     else:
         print("Input tidak valid; claim harian dilewati.")
 
-    # Balance is fetched after claim attempt, including when claim failed or was skipped.
-    balance = show_balance(client, email)
-    db.upsert_account(email, user_id, balance, claim_status, reward)
+    # Fetch again after the claim attempt and show the updated credit.
+    print("\\n=== CREDIT TERBARU SETELAH CLAIM ===")
+    updated_balance = show_balance(client, email)
+    db.upsert_account(
+        email, user_id,
+        updated_balance if updated_balance is not None else current_balance,
+        claim_status, reward
+    )
     print("Data akun diperbarui di SQLite.")
 
 
