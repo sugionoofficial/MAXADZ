@@ -1,5 +1,3 @@
-import getpass
-import sys
 import logging
 import re
 import sys
@@ -14,33 +12,34 @@ from maxadz.token_store import TokenStore
 
 
 def masked_input(prompt: str) -> str:
-    """Baca input tanpa menampilkan karakter asli; tampilkan satu * per karakter."""
+    """Baca input tersembunyi dan tampilkan satu * untuk setiap karakter."""
     print(prompt, end="", flush=True)
+
     if sys.platform == "win32":
         import msvcrt
 
         chars = []
         while True:
             char = msvcrt.getwch()
-            if char in ("\\r", "\\n"):
+            if char in ("\r", "\n"):
                 print()
-                break
-            if char == "\\x03":
+                return "".join(chars)
+            if char == "\x03":
                 raise KeyboardInterrupt
-            if char == "\\x08":
+            if char == "\x08":
                 if chars:
                     chars.pop()
-                    sys.stdout.write("\\b \\b")
+                    sys.stdout.write("\b \b")
                     sys.stdout.flush()
                 continue
-            if char in ("\\x00", "\\xe0"):
+            # Abaikan tombol khusus seperti panah dan function keys.
+            if char in ("\x00", "\xe0"):
                 msvcrt.getwch()
                 continue
             if char.isprintable():
                 chars.append(char)
                 sys.stdout.write("*")
                 sys.stdout.flush()
-        return "".join(chars)
 
     import termios
     import tty
@@ -52,16 +51,16 @@ def masked_input(prompt: str) -> str:
         tty.setraw(fd)
         while True:
             char = sys.stdin.read(1)
-            if char in ("\\r", "\\n"):
-                sys.stdout.write("\\r\\n")
+            if char in ("\r", "\n"):
+                sys.stdout.write("\r\n")
                 sys.stdout.flush()
-                break
-            if char in ("\\x03",):
+                return "".join(chars)
+            if char == "\x03":
                 raise KeyboardInterrupt
-            if char in ("\\x7f", "\\x08"):
+            if char in ("\x7f", "\x08"):
                 if chars:
                     chars.pop()
-                    sys.stdout.write("\\b \\b")
+                    sys.stdout.write("\b \b")
                     sys.stdout.flush()
                 continue
             if char.isprintable():
@@ -70,7 +69,6 @@ def masked_input(prompt: str) -> str:
                 sys.stdout.flush()
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
-    return "".join(chars)
 
 
 def safe_email(value: str) -> str:
