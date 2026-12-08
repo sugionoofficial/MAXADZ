@@ -6,11 +6,25 @@ Python CLI untuk pengujian akun MaxAdz dan pencatatan metadata akun QA lokal.
 - Login akun tersimpan
 - Register akun baru
 - Lihat daftar akun
+- Generate image
 - Keluar
 
 Saat login, pilih satu akun dari daftar SQLite, masukkan password secara manual, lalu aplikasi login. Password tidak disimpan. Setelah login, aplikasi menampilkan email dan credit, menawarkan klaim harian dengan konfirmasi `y/n`, lalu mengambil dan menampilkan credit terbaru.
 
 Setelah registrasi sukses, token sesi dipakai sementara untuk menawarkan klaim harian dan membaca credit. Email dan metadata akun disimpan ke SQLite.
+
+
+## Generate image
+Pilih menu `Generate image`, login dengan email dan password MaxAdz, lalu masukkan URL gambar referensi dan prompt. Prompt dapat terdiri dari beberapa baris; akhiri input prompt dengan satu baris `.END`.
+
+Parameter default mengikuti contoh request:
+- `mode=1`
+- `modelId=36`
+- `ratio=9:16`
+- `quality=1K`
+- `templateId=2126235932727922689`
+
+Setelah submit, CLI memeriksa `GET /api/creation/{recordId}?lang=id` setiap 5 detik. Status diperbarui pada baris terminal yang sama. Saat `resultUrl` tersedia, URL hasil ditampilkan. Tekan `Ctrl+C` untuk menghentikan pemantauan; tugas yang sudah diterima server mungkin tetap berjalan.
 
 ## Endpoint
 - `POST /api/auth/email/send-code?lang=id`
@@ -19,6 +33,8 @@ Setelah registrasi sukses, token sesi dipakai sementara untuk menawarkan klaim h
 - `POST /api/marketing/activity/DAILY_LOGIN/claim?lang=id`
 - `GET /api/points/balance?lang=id`
 - `POST /api/auth/refresh?lang=id` (retry setelah HTTP 401)
+- `POST /api/creation/submit?lang=id`
+- `GET /api/creation/{recordId}?lang=id`
 
 ## Instalasi PowerShell
 ```powershell
