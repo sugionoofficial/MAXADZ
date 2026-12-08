@@ -67,5 +67,18 @@ class AccountDatabase:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    def update_balance(self, email: str, balance: Any) -> None:
+        """Perbarui saldo saja tanpa mengubah status klaim atau metadata akun."""
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        self.connection.execute(
+            """
+            UPDATE accounts
+            SET balance = ?, updated_at = ?
+            WHERE email = ?
+            """,
+            (str(balance), now, email),
+        )
+        self.connection.commit()
+
     def close(self) -> None:
         self.connection.close()
