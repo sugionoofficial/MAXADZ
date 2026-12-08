@@ -110,6 +110,61 @@ def select_saved_account(db: AccountDatabase) -> dict | None:
         print("Pilihan tidak valid.")
 
 
+def refresh_saved_account_balance(
+    client: MaxAdzClient, db: AccountDatabase, token_store: TokenStore
+) -> None:
+    saved = select_saved_account(db)
+    if not saved:
+        return
+
+    email = saved["email"]
+    refresh = token_store.load(email)
+    authenticated = False
+
+    if refresh:
+        client.set_tokens("", refresh)
+        try:
+            authenticated = client.refresh_session()
+        except Exception as exc:
+            print(f"Pemulihan sesi gagal ({type(exc).__name__}).")
+        if not authenticated:
+            token_store.delete(email)
+
+    if not authenticated:
+        print("Sesi tidak tersedia atau kedaluwarsa. Login diperlukan untuk akun ini.")
+        password = masked_input("Password akun: ")
+        login_result = client.login(email, password)
+        if not print_result("Login", login_result):
+            return
+        data = login_result.get("data") or {}
+        access = data.get("accessToken")
+        refresh = data.get("refreshToken") or ""
+        if not access:
+            print("Access token tidak ditemukan; saldo tidak diperbarui.")
+            return
+        client.set_tokens(access, refresh)
+        if refresh and not token_store.save(email, refresh):
+            print("Peringatan: refresh token gagal disimpan di credential manager.")
+
+    try:
+        result = client.get_balance()
+        if not is_success(result):
+            print(f"Gagal mengambil saldo: {result.get('msg') or result.get('desc') or 'Respons server tidak berhasil'}.")
+            return
+        data = result.get("data") or {}
+        balance = data.get("balance")
+        if balance is None:
+            print("Server tidak menyertakan nilai balance.")
+            return
+        db.update_balance(email, balance)
+        if client.refresh_token:
+            token_store.save(email, client.refresh_token)
+        print(f"Credit terbaru {email}: {balance}")
+        print("Saldo berhasil diperbarui di database lokal.")
+    except Exception as exc:
+        print(f"Gagal memperbarui saldo ({type(exc).__name__}): {exc}")
+
+
 def show_balance(client: MaxAdzClient, email: str) -> str | None:
     print("\n=== INFORMASI AKUN ===")
     print(f"Email: {email}")
@@ -407,10 +462,7 @@ def main() -> int:
 
     try:
         choice = input("Pilih menu: ").strip().lower()
-        if choice == "3":
-            select_saved_account(db)
-            return 0
-        if choice not in ("1", "2", "4"):
+        if choice not in ("1", "2", "3", "4"):
             return 0
 
         with MaxAdzClient(settings) as client:
@@ -418,6 +470,8 @@ def main() -> int:
                 login_flow(client, db, token_store)
             elif choice == "2":
                 register_flow(client, db, token_store)
+            elif choice == "3":
+                refresh_saved_account_balance(client, db, token_store)
             else:
                 generate_image_flow(client, db, token_store)
         return 0
