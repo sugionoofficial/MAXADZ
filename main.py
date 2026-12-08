@@ -172,6 +172,8 @@ def login_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
 
 
 def main() -> int:
+    # Bersihkan terminal setiap kali program dijalankan.
+    print("\\033[2J\\033[H", end="", flush=True)
     settings = load_settings()
     logging.basicConfig(
         level=getattr(logging, settings.log_level, logging.INFO),
