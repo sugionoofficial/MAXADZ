@@ -44,6 +44,61 @@ class UI:
         print(cls.GRAY + f"APP : READY | ACCOUNTS : {account_count}" + cls.RESET)
 
 
+def sync_dashboard_balances(
+    settings, db: AccountDatabase, token_store: TokenStore
+) -> tuple[int, int]:
+    """Sinkronkan saldo semua akun yang memiliki refresh token tersimpan."""
+    accounts = db.list_accounts()
+    updated = 0
+    skipped = 0
+
+    if not accounts:
+        return updated, skipped
+
+    with MaxAdzClient(settings) as client:
+        for account in accounts:
+            email = account.get("email")
+            if not email:
+                skipped += 1
+                continue
+
+            refresh = token_store.load(email)
+            if not refresh:
+                skipped += 1
+                continue
+
+            try:
+                client.set_tokens("", refresh)
+                if not client.refresh_session():
+                    skipped += 1
+                    continue
+
+                result = client.get_balance()
+                if not is_success(result):
+                    skipped += 1
+                    continue
+
+                data = result.get("data") or {}
+                balance = data.get("balance")
+                if balance is None:
+                    skipped += 1
+                    continue
+
+                db.update_balance(email, balance)
+                if client.refresh_token:
+                    token_store.save(email, client.refresh_token)
+                updated += 1
+            except Exception as exc:
+                logging.warning(
+                    "Sinkronisasi credit %s gagal (%s).",
+                    email,
+                    type(exc).__name__,
+                )
+                skipped += 1
+
+    return updated, skipped
+
+
 def print_dashboard_stats(db: AccountDatabase) -> None:
     accounts = db.list_accounts()
     total_credit = 0.0
@@ -727,10 +782,26 @@ def main() -> int:
 
     try:
         while True:
+            # Sinkronisasi credit dilakukan sebelum setiap tampilan menu utama.
+            try:
+                synced_count, skipped_count = sync_dashboard_balances(
+                    settings, db, token_store
+                )
+            except Exception as exc:
+                logging.warning(
+                    "Sinkronisasi dashboard gagal (%s).", type(exc).__name__
+                )
+                synced_count, skipped_count = 0, len(db.list_accounts())
+
             print("\033[2J\033[H", end="", flush=True)
             UI.header()
             account_count = len(db.list_accounts())
             UI.menu(account_count)
+            print(
+                UI.GRAY
+                + f"CREDIT SYNC : {synced_count} diperbarui | {skipped_count} dilewati"
+                + UI.RESET
+            )
             print_dashboard_stats(db)
             print()
             choice = input("MAXADZ » ").strip().lower()
