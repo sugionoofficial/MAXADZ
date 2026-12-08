@@ -426,7 +426,6 @@ Pencahayaan dan Warna Gunakan cahaya studio lembut seperti sinar dari jendela be
                             sys.stdout.flush()
                             print(f"Generate selesai dalam {elapsed} detik.")
                             print(f"Result URL: {result_url}")
-                            print(f"Cover URL: {result.get('coverUrl') or result_url}")
                             return
                         error_msg = result.get("errorMsg")
                         if error_msg:
