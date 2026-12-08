@@ -321,7 +321,13 @@ def tempmail_register_flow(
 
     with TempMailClient(api_url, provider=provider) as mail:
         health = mail.health()
-        if not health.get("healthy"):
+        provider_health = (health.get("providers") or {}).get(provider)
+        if provider_health:
+            if provider_health.get("status") != "ok":
+                raise RuntimeError(
+                    f"Provider {provider} belum sehat: {provider_health.get('status')}."
+                )
+        elif not health.get("healthy"):
             raise RuntimeError("Tempmail-MCP belum sehat. Periksa /api/health dan konfigurasi provider.")
 
         mailbox = mail.create_alias()
