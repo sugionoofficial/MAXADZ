@@ -204,26 +204,25 @@ def generate_image_flow(client: MaxAdzClient) -> None:
     client.set_tokens(access, refresh)
     print(f"Login berhasil: {email}")
 
-    ref_url = input("URL gambar referensi (https://): ").strip()
-    if not ref_url.startswith("https://"):
-        raise ValueError("URL referensi harus diawali https://")
-    prompt = read_multiline_prompt()
-
-    model_id = input("Model ID [36]: ").strip() or "36"
-    ratio = input("Rasio [9:16]: ").strip() or "9:16"
-    quality = input("Kualitas [1K]: ").strip() or "1K"
-    template_id = input("Template ID [2126235932727922689]: ").strip() or "2126235932727922689"
-
     payload = {
         "mode": 1,
-        "modelId": model_id,
-        "ratio": ratio,
-        "quality": quality,
+        "modelId": "36",
+        "ratio": "9:16",
+        "quality": "1K",
         "resolution": None,
         "duration": None,
-        "prompt": prompt,
-        "refImages": [{"name": "Gambar 1", "url": ref_url}],
-        "templateId": template_id,
+        "prompt": """Subjek dan Format @Gambar 1 menjadi referensi utama untuk identitas model. Buat satu gambar potret editorial vertikal 9:16 dengan resolusi tinggi. Tampilkan orang yang sama di seluruh komposisi, dengan wajah, warna kulit, dan ciri khas yang konsisten. Gunakan busana yang terlihat pada foto atau ikuti arahan busana dari pengguna. Jika referensi hanya memperlihatkan wajah, pilih busana yang selaras dengan karakter model dan nuansa pemotretan.
+
+Visual dan Tata Letak Padukan pose street style yang santai dengan pencahayaan dan komposisi editorial fashion mewah. Gunakan satu foto utama berukuran besar, sedikit bergeser ke salah satu sisi, serta dua potongan yang lebih kecil. Pada foto utama, model berpose percaya diri dengan posisi tubuh sedikit menyamping. Satu potongan kecil memperlihatkan ekspresi wajah, sementara potongan lainnya menangkap gerak bahu atau langkah ringan. Pertahankan pakaian dan aksesori yang sama di semua potongan. Gunakan satu bingkai yang sedikit miring, garis pemisah tipis, dan ruang kosong yang lapang agar komposisi terasa seperti halaman katalog belanja modern.
+
+Pencahayaan dan Warna Gunakan cahaya studio lembut seperti sinar dari jendela besar. Beri sentuhan hangat pada bayangan sambil menjaga warna kulit dan pakaian tetap akurat. Pilih warna latar dari palet busana dan gunakan satu aksen kecil untuk menghubungkan ketiga potongan. Jaga wajah tetap tajam, tekstur kulit alami, dan detail kain terlihat jelas.""",
+        "refImages": [
+            {
+                "name": "Gambar 1",
+                "url": "https://sg-cos.maxai.art/20261208/mFYOkCudO1ysejQsLKe0kNv4YaSUsJ4i5BNrzZYU_WhatsApp_Image_2026-12-04_at_17.00.10.jpeg",
+            }
+        ],
+        "templateId": "2126235932727922689",
         "creatorTemplateId": None,
     }
 
