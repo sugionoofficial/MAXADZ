@@ -91,15 +91,22 @@ class MaxAdzClient:
         self._access_token = access_token
         self._refresh_token = refresh_token
 
+    @property
+    def refresh_token(self) -> str | None:
+        return self._refresh_token
+
     def refresh_access_token(self) -> bool:
         if not self._refresh_token:
             return False
-        body = self._json_response(
-            self._request(
-                "POST", self.REFRESH_PATH,
-                payload={"refreshToken": self._refresh_token},
+        try:
+            body = self._json_response(
+                self._request(
+                    "POST", self.REFRESH_PATH,
+                    payload={"refreshToken": self._refresh_token},
+                )
             )
-        )
+        except httpx.HTTPStatusError:
+            return False
         data = body.get("data") or {}
         if body.get("success") is not True or body.get("code") != 0:
             return False
@@ -111,6 +118,10 @@ class MaxAdzClient:
         if refresh:
             self._refresh_token = refresh
         return True
+
+    def refresh_session(self) -> bool:
+        """Paksa refresh saat memulai sesi dari akun tersimpan."""
+        return self.refresh_access_token()
 
     def _authorized_json(self, method: str, path: str) -> dict[str, Any]:
         response = self._request(method, path, authenticated=True)
@@ -125,9 +136,14 @@ class MaxAdzClient:
         return self._authorized_json("GET", self.BALANCE_PATH)
 
     def submit_image(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return self._json_response(
-            self._request("POST", self.IMAGE_SUBMIT_PATH, payload=payload, authenticated=True)
+        response = self._request(
+            "POST", self.IMAGE_SUBMIT_PATH, payload=payload, authenticated=True
         )
+        if response.status_code == 401 and self.refresh_access_token():
+            response = self._request(
+                "POST", self.IMAGE_SUBMIT_PATH, payload=payload, authenticated=True
+            )
+        return self._json_response(response)
 
     def get_creation(self, record_id: str) -> dict[str, Any]:
         if not record_id.isdigit():
