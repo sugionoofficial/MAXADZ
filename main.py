@@ -404,42 +404,53 @@ Pencahayaan dan Warna Gunakan cahaya studio lembut seperti sinar dari jendela be
 
     started = time.monotonic()
     attempt = 0
+    spinner_frames = ("|", "/", "-", "\\")
+    spinner_index = 0
+    next_poll = 0.0
+    status_text = "Menghubungi server"
     try:
         while True:
-            attempt += 1
-            try:
-                status_result = client.get_creation(record_id)
-                if client.refresh_token:
-                    token_store.save(email, client.refresh_token)
-                if is_success(status_result):
-                    result = status_result.get("data") or {}
-                    result_url = result.get("resultUrl")
-                    if result_url:
-                        elapsed = int(time.monotonic() - started)
-                        sys.stdout.write("\r\033[K")
-                        print(f"Generate selesai dalam {elapsed} detik.")
-                        print(f"Result URL: {result_url}")
-                        print(f"Cover URL: {result.get('coverUrl') or result_url}")
-                        return
-                    error_msg = result.get("errorMsg")
-                    if error_msg:
-                        sys.stdout.write("\r\033[K")
-                        print(f"Generate gagal: {error_msg}")
-                        return
-                    status_text = f"Status: {result.get('status', 'diproses')}"
-                else:
-                    status_text = f"Server: {status_result.get('msg') or 'masih diproses'}"
-            except Exception as exc:
-                status_text = f"Menunggu respons ({type(exc).__name__})"
+            now = time.monotonic()
+            if now >= next_poll:
+                attempt += 1
+                try:
+                    status_result = client.get_creation(record_id)
+                    if client.refresh_token:
+                        token_store.save(email, client.refresh_token)
+                    if is_success(status_result):
+                        result = status_result.get("data") or {}
+                        result_url = result.get("resultUrl")
+                        if result_url:
+                            elapsed = int(time.monotonic() - started)
+                            sys.stdout.write("\r\033[2K")
+                            sys.stdout.flush()
+                            print(f"Generate selesai dalam {elapsed} detik.")
+                            print(f"Result URL: {result_url}")
+                            print(f"Cover URL: {result.get('coverUrl') or result_url}")
+                            return
+                        error_msg = result.get("errorMsg")
+                        if error_msg:
+                            sys.stdout.write("\r\033[2K")
+                            sys.stdout.flush()
+                            print(f"Generate gagal: {error_msg}")
+                            return
+                        status_text = f"Status: {result.get('status', 'diproses')}"
+                    else:
+                        status_text = f"Server: {status_result.get('msg') or 'masih diproses'}"
+                except Exception as exc:
+                    status_text = f"Menunggu respons ({type(exc).__name__})"
+                next_poll = time.monotonic() + 5.0
 
             elapsed = int(time.monotonic() - started)
-            sys.stdout.write(
-                f"\rPercobaan {attempt} | {status_text} | {elapsed} detik berjalan   "
-            )
+            frame = spinner_frames[spinner_index % len(spinner_frames)]
+            spinner_index += 1
+            line = f"{frame} Generate image | Percobaan {attempt} | {status_text} | Runtime {elapsed:02d}s"
+            sys.stdout.write("\r\033[2K" + line)
             sys.stdout.flush()
-            time.sleep(5)
+            time.sleep(0.1)
     except KeyboardInterrupt:
-        sys.stdout.write("\r\033[K")
+        sys.stdout.write("\r\033[2K")
+        sys.stdout.flush()
         print("Pemantauan dihentikan. Tugas di server mungkin tetap berjalan.")
 
 def main() -> int:
@@ -450,6 +461,9 @@ def main() -> int:
         level=getattr(logging, settings.log_level, logging.INFO),
         format="%(asctime)s | %(levelname)s | %(message)s",
     )
+    # HTTP request logs akan memecah baris animasi polling; tampilkan hanya warning/error.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     db = AccountDatabase("maxadz_accounts.db")
     token_store = TokenStore()
 
