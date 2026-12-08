@@ -11,11 +11,11 @@ Python CLI untuk pengujian akun MaxAdz dan pencatatan metadata akun QA lokal.
 
 Saat login, pilih satu akun dari daftar SQLite, masukkan password secara manual, lalu aplikasi login. Password tidak disimpan. Setelah login, aplikasi menampilkan email dan credit, menawarkan klaim harian dengan konfirmasi `y/n`, lalu mengambil dan menampilkan credit terbaru.
 
-Setelah registrasi sukses, token sesi dipakai sementara untuk menawarkan klaim harian dan membaca credit. Email dan metadata akun disimpan ke SQLite.
+Setelah login atau registrasi, refresh token disimpan melalui OS credential manager menggunakan paket `keyring` (Windows Credential Manager pada Windows). Token tidak disimpan sebagai teks biasa di SQLite. Pada menu Generate Image, pilih akun tersimpan; aplikasi mencoba memulihkan sesi dengan refresh token terlebih dahulu dan hanya meminta password jika sesi tidak dapat diperbarui. Jika server merotasi refresh token, token baru disimpan kembali.
 
 
 ## Generate image
-Pilih menu `Generate image`, login dengan email dan password MaxAdz, lalu masukkan URL gambar referensi dan prompt. Prompt dapat terdiri dari beberapa baris; akhiri input prompt dengan satu baris `.END`.
+Pilih menu `Generate image`, pilih akun dari daftar akun tersimpan, lalu konfirmasi pengiriman. Sesi dipulihkan otomatis menggunakan refresh token yang tersimpan aman di OS credential manager. Jika token sudah kedaluwarsa atau dicabut oleh server, aplikasi meminta login ulang.
 
 Parameter default mengikuti contoh request:
 - `mode=1`
@@ -61,6 +61,7 @@ Database `maxadz_accounts.db` dibuat otomatis. Jika Anda sudah memakai database 
 ## Keamanan
 - SQLite menyimpan email, user ID, credit terakhir, dan status claim.
 - Password diminta saat login dan tidak disimpan.
-- Access/refresh token hanya berada di memori proses; jangan bagikan token.
+- Refresh token disimpan di OS credential manager melalui `keyring`; access token hanya berada di memori proses. Jangan bagikan token.
+- Masa berlaku refresh token ditentukan server MAXADZ; aplikasi tidak dapat membuat token berlaku selamanya.
 - Jalankan hanya untuk akun yang diotorisasi. Satu akun diproses per sesi; tidak ada loop claim lintas akun.
 - Jangan melewati CAPTCHA, verifikasi, rate limit, atau kontrol anti-abuse.
