@@ -2,6 +2,7 @@ import getpass
 import logging
 import re
 import sys
+import time
 
 from maxadz.client import MaxAdzClient
 from maxadz.config import load_settings
@@ -171,6 +172,119 @@ def login_flow(client: MaxAdzClient, db: AccountDatabase) -> None:
     claim_and_refresh_balance(client, db, email, user_id)
 
 
+
+def read_multiline_prompt() -> str:
+    print("Masukkan prompt. Akhiri dengan satu baris .END")
+    lines = []
+    while True:
+        line = input()
+        if line.strip() == ".END":
+            break
+        lines.append(line)
+    prompt = "\\n".join(lines).strip()
+    if not prompt:
+        raise ValueError("Prompt tidak boleh kosong.")
+    return prompt
+
+
+def generate_image_flow(client: MaxAdzClient) -> None:
+    print("\\n=== LOGIN UNTUK GENERATE IMAGE ===")
+    email = safe_email(input("Email MaxAdz: "))
+    password = getpass.getpass("Password akun (tidak disimpan): ")
+    login_result = client.login(email, password)
+    if not print_result("Login", login_result):
+        return
+
+    data = login_result.get("data") or {}
+    access = data.get("accessToken")
+    refresh = data.get("refreshToken") or ""
+    if not access:
+        print("Login berhasil, tetapi access token tidak ditemukan.")
+        return
+    client.set_tokens(access, refresh)
+    print(f"Login berhasil: {email}")
+
+    ref_url = input("URL gambar referensi (https://): ").strip()
+    if not ref_url.startswith("https://"):
+        raise ValueError("URL referensi harus diawali https://")
+    prompt = read_multiline_prompt()
+
+    model_id = input("Model ID [36]: ").strip() or "36"
+    ratio = input("Rasio [9:16]: ").strip() or "9:16"
+    quality = input("Kualitas [1K]: ").strip() or "1K"
+    template_id = input("Template ID [2126235932727922689]: ").strip() or "2126235932727922689"
+
+    payload = {
+        "mode": 1,
+        "modelId": model_id,
+        "ratio": ratio,
+        "quality": quality,
+        "resolution": None,
+        "duration": None,
+        "prompt": prompt,
+        "refImages": [{"name": "Gambar 1", "url": ref_url}],
+        "templateId": template_id,
+        "creatorTemplateId": None,
+    }
+
+    confirm = input("Kirim permintaan generate image? (y/n): ").strip().lower()
+    if confirm != "y":
+        print("Generate dibatalkan.")
+        return
+
+    submit = client.submit_image(payload)
+    if not print_result("Submit generate image", submit):
+        return
+    result_data = submit.get("data") or {}
+    record_id = str(result_data.get("recordId") or "")
+    task_id = str(result_data.get("taskId") or "")
+    if not record_id.isdigit():
+        print("Server tidak mengembalikan recordId yang valid.")
+        return
+
+    print(f"Record ID: {record_id}")
+    if task_id:
+        print(f"Task ID: {task_id}")
+    print("Menunggu hasil generate. Tekan Ctrl+C untuk menghentikan pemantauan.")
+
+    started = time.monotonic()
+    attempt = 0
+    try:
+        while True:
+            attempt += 1
+            try:
+                status_result = client.get_creation(record_id)
+                if is_success(status_result):
+                    result = status_result.get("data") or {}
+                    result_url = result.get("resultUrl")
+                    if result_url:
+                        elapsed = int(time.monotonic() - started)
+                        sys.stdout.write("\\r\\033[K")
+                        print(f"Generate selesai dalam {elapsed} detik.")
+                        print(f"Result URL: {result_url}")
+                        print(f"Cover URL: {result.get('coverUrl') or result_url}")
+                        return
+                    error_msg = result.get("errorMsg")
+                    if error_msg:
+                        sys.stdout.write("\\r\\033[K")
+                        print(f"Generate gagal: {error_msg}")
+                        return
+                    status_text = f"Status: {result.get('status', 'diproses')}"
+                else:
+                    status_text = f"Server: {status_result.get('msg') or 'masih diproses'}"
+            except Exception as exc:
+                status_text = f"Menunggu respons ({type(exc).__name__})"
+
+            elapsed = int(time.monotonic() - started)
+            sys.stdout.write(
+                f"\\rPercobaan {attempt} | {status_text} | {elapsed} detik berjalan   "
+            )
+            sys.stdout.flush()
+            time.sleep(5)
+    except KeyboardInterrupt:
+        sys.stdout.write("\\r\\033[K")
+        print("Pemantauan dihentikan. Tugas di server mungkin tetap berjalan.")
+
 def main() -> int:
     # Bersihkan terminal setiap kali program dijalankan.
     print("\\033[2J\\033[H", end="", flush=True)
@@ -185,6 +299,7 @@ def main() -> int:
     print("[1] Login akun (email dan password)")
     print("[2] Register akun baru")
     print("[3] Lihat daftar akun")
+    print("[4] Generate image")
     print("[q] Keluar")
 
     try:
@@ -192,14 +307,16 @@ def main() -> int:
         if choice == "3":
             select_saved_account(db)
             return 0
-        if choice not in ("1", "2"):
+        if choice not in ("1", "2", "4"):
             return 0
 
         with MaxAdzClient(settings) as client:
             if choice == "1":
                 login_flow(client, db)
-            else:
+            elif choice == "2":
                 register_flow(client, db)
+            else:
+                generate_image_flow(client)
         return 0
 
     except KeyboardInterrupt:
