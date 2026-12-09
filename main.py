@@ -321,40 +321,56 @@ def claim_and_refresh_balance(
     token_store: TokenStore,
     email: str,
     user_id: str,
+    auto_mode: bool = False,
 ) -> None:
-    # Show current credit immediately after login/registration.
     current_balance = show_balance(client, email)
 
-    answer = input("Claim daily bonus? (y/n): ").strip().lower()
     claim_status = "SKIPPED"
     reward = None
+
+    if auto_mode:
+        print("\nMode otomatis: mengklaim bonus harian...")
+        answer = "y"
+    else:
+        answer = input("Claim daily bonus? (y/n): ").strip().lower()
 
     if answer == "y":
         try:
             claim_result = client.claim_daily()
+
             if print_result("Claim harian", claim_result):
                 claim_status = "SUCCESS"
-                reward = (claim_result.get("data") or {}).get("rewardAmount")
+                reward = (claim_result.get("data") or {}).get(
+                    "rewardAmount"
+                )
             else:
                 claim_status = "FAILED"
+
         except Exception as exc:
             claim_status = "FAILED"
             print(f"Claim harian: GAGAL ({type(exc).__name__})")
+
     elif answer == "n":
         print("Claim harian dilewati.")
     else:
         print("Input tidak valid; claim harian dilewati.")
 
-    # Fetch again after the claim attempt and show the updated credit.
     print("\n=== CREDIT TERBARU SETELAH CLAIM ===")
     updated_balance = show_balance(client, email)
+
     db.upsert_account(
-        email, user_id,
+        email,
+        user_id,
         updated_balance if updated_balance is not None else current_balance,
-        claim_status, reward
+        claim_status,
+        reward
     )
-    if client.refresh_token and not token_store.save(email, client.refresh_token):
+
+    if client.refresh_token and not token_store.save(
+        email, client.refresh_token
+    ):
         print("Peringatan: refresh token terbaru gagal disimpan di credential manager.")
+
     print("Data akun diperbarui di SQLite.")
 
 
@@ -520,6 +536,15 @@ def tempmail_register_flow(
     timeout = int(os.getenv("TEMPMAIL_OTP_TIMEOUT", "180"))
     tag_length = int(os.getenv("TEMPMAIL_TAG_LENGTH", "10"))
 
+    password = os.getenv("MAXADZ_REGISTER_PASSWORD", "")
+    invite_code = os.getenv("MAXADZ_INVITE_CODE", "").strip()
+
+    if len(password) < 8:
+        raise ValueError(
+            "MAXADZ_REGISTER_PASSWORD belum diatur atau kurang dari 8 karakter di .env."
+        )
+    if not invite_code:
+        raise ValueError("MAXADZ_INVITE_CODE belum diatur di .env.")
     print("\n=== AUTO REGISTER (PENGUJIAN SATU AKUN) ===")
     print(f"TempMail API: {api_url}")
     print(f"Provider: {provider}")
@@ -596,19 +621,7 @@ def tempmail_register_flow(
         if not re.fullmatch(r"\d{4,8}", otp):
             raise ValueError("Format OTP tidak valid.")
 
-        password = masked_input("Password akun MAXADZ baru: ")
-        if len(password) < 8:
-            raise ValueError("Password minimal 8 karakter.")
-        invite_code = input("Invite code (manual): ").strip()
-        if not invite_code:
-            raise ValueError("Invite code wajib diisi.")
-
-        confirm = input(
-            f"Ketik REGISTER untuk mengirim registrasi satu akun: "
-        ).strip()
-        if confirm != "REGISTER":
-            print("Registrasi dibatalkan. Tidak ada request registrasi yang dikirim.")
-            return
+        input("Tekan Enter untuk mengirim registrasi satu akun... ")
 
         result = client.register(email, password, otp, invite_code)
         if not print_result("Registrasi MAXADZ", result):
@@ -627,8 +640,20 @@ def tempmail_register_flow(
         if refresh and not token_store.save(email, refresh):
             print("Peringatan: refresh token gagal disimpan ke credential manager.")
         db.upsert_account(email, user_id, None, "PENDING", None)
-        print("Akun pengujian tersimpan. Lanjutkan pemeriksaan saldo.")
-        claim_and_refresh_balance(client, db, token_store, email, user_id)
+        print("Akun pengujian tersimpan.")
+        claim_and_refresh_balance(
+            client, db, token_store, email, user_id, auto_mode=True
+        )
+
+        print("\nRegistrasi berhasil. Melanjutkan generate dengan akun yang sama...")
+        generate_image_flow(
+            client,
+            db,
+            token_store,
+            account_email=email,
+            use_current_session=True,
+            auto_submit=True,
+        )
 
 
 
@@ -649,14 +674,23 @@ def read_multiline_prompt() -> str:
 
 
 def generate_image_flow(
-    client: MaxAdzClient, db: AccountDatabase, token_store: TokenStore
+    client: MaxAdzClient,
+    db: AccountDatabase,
+    token_store: TokenStore,
+    account_email: str | None = None,
+    use_current_session: bool = False,
+    auto_submit: bool = False,
 ) -> None:
-    saved = select_saved_account(db)
-    if not saved:
-        return
-    email = saved["email"]
-    refresh = token_store.load(email)
-    authenticated = False
+    if account_email:
+        email = account_email
+    else:
+        saved = select_saved_account(db)
+        if not saved:
+            return
+        email = saved["email"]
+
+    refresh = "" if use_current_session else token_store.load(email)
+    authenticated = use_current_session
 
     if refresh:
         client.set_tokens("", refresh)
@@ -710,10 +744,13 @@ Pencahayaan dan Warna Gunakan cahaya studio lembut seperti sinar dari jendela be
         "creatorTemplateId": None,
     }
 
-    confirm = input("Kirim permintaan generate image? (y/n): ").strip().lower()
-    if confirm != "y":
-        print("Generate dibatalkan.")
-        return
+    if auto_submit:
+        print("Mode otomatis: mengirim permintaan generate image...")
+    else:
+        confirm = input("Kirim permintaan generate image? (y/n): ").strip().lower()
+        if confirm != "y":
+            print("Generate dibatalkan.")
+            return
 
     submit = client.submit_image(payload)
     if client.refresh_token:
