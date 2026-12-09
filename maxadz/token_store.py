@@ -3,33 +3,14 @@ import hmac
 import json
 import os
 import secrets
-import subprocess
-import sys
 import tempfile
 import threading
 
 from pathlib import Path
 
 import keyring
-
-if sys.platform == "win32":
-    try:
-        from cryptography.hazmat.primitives import padding
-        from cryptography.hazmat.primitives.ciphers import (
-            Cipher,
-            algorithms,
-            modes,
-        )
-    except ImportError:
-        padding = None
-        Cipher = None
-        algorithms = None
-        modes = None
-else:
-    padding = None
-    Cipher = None
-    algorithms = None
-    modes = None
+from Crypto.Cipher import AES
+from Crypto.Util.Padding import pad, unpad
 
 
 class TokenStore:
@@ -38,14 +19,14 @@ class TokenStore:
 
     Windows:
       - Credential Manager melalui keyring.
-      - AES-256-CBC + HMAC-SHA256 melalui cryptography.
+      - AES-256-CBC + HMAC-SHA256 melalui PyCryptodome.
 
     Termux/Linux:
       - Keyring jika backend tersedia.
-      - AES-256-CBC + HMAC-SHA256 melalui OpenSSL.
+      - AES-256-CBC + HMAC-SHA256 melalui PyCryptodome.
 
     Format vault MAXADZ01 dipertahankan agar kompatibel
-    dengan implementasi OpenSSL sebelumnya.
+    dengan implementasi sebelumnya.
     """
 
     SERVICE_NAME = "MAXADZ-CLI"
@@ -125,104 +106,32 @@ class TokenStore:
 
         return keys[:32], keys[32:]
 
-    def _openssl(self, args, data):
-        try:
-            result = subprocess.run(
-                ["openssl", *args],
-                input=data,
-                capture_output=True,
-                check=False,
-            )
-        except FileNotFoundError as exc:
-            raise RuntimeError(
-                "OpenSSL tidak ditemukan di sistem."
-            ) from exc
-
-        if result.returncode != 0:
-            error = result.stderr.decode(
-                "utf-8",
-                errors="replace",
-            )[:300]
-
-            raise RuntimeError(
-                "Operasi OpenSSL gagal: " + error
-            )
-
-        return result.stdout
-
     def _aes_encrypt(self, key, iv, plaintext):
-        if sys.platform == "win32":
-            if Cipher is None:
-                raise RuntimeError(
-                    "Dependensi cryptography belum tersedia di Windows."
-                )
-
-            padder = padding.PKCS7(128).padder()
-            padded = (
-                padder.update(plaintext)
-                + padder.finalize()
-            )
-
-            encryptor = Cipher(
-                algorithms.AES(key),
-                modes.CBC(iv),
-            ).encryptor()
-
-            return (
-                encryptor.update(padded)
-                + encryptor.finalize()
-            )
-
-        return self._openssl(
-            [
-                "enc",
-                "-aes-256-cbc",
-                "-e",
-                "-nosalt",
-                "-K",
-                key.hex(),
-                "-iv",
-                iv.hex(),
-            ],
-            plaintext,
+        cipher = AES.new(
+            key,
+            AES.MODE_CBC,
+            iv,
         )
 
+        padded = pad(
+            plaintext,
+            AES.block_size,
+        )
+
+        return cipher.encrypt(padded)
+
     def _aes_decrypt(self, key, iv, ciphertext):
-        if sys.platform == "win32":
-            if Cipher is None:
-                raise RuntimeError(
-                    "Dependensi cryptography belum tersedia di Windows."
-                )
+        cipher = AES.new(
+            key,
+            AES.MODE_CBC,
+            iv,
+        )
 
-            decryptor = Cipher(
-                algorithms.AES(key),
-                modes.CBC(iv),
-            ).decryptor()
+        padded = cipher.decrypt(ciphertext)
 
-            padded = (
-                decryptor.update(ciphertext)
-                + decryptor.finalize()
-            )
-
-            unpadder = padding.PKCS7(128).unpadder()
-
-            return (
-                unpadder.update(padded)
-                + unpadder.finalize()
-            )
-
-        return self._openssl(
-            [
-                "enc",
-                "-aes-256-cbc",
-                "-d",
-                "-nosalt",
-                "-K",
-                key.hex(),
-                "-iv",
-                iv.hex(),
-            ],
-            ciphertext,
+        return unpad(
+            padded,
+            AES.block_size,
         )
 
     def _encrypt(self, plaintext):
